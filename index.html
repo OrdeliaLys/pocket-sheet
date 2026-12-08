@@ -500,6 +500,19 @@ body.badgegap .nav{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
 body.badgegap .app{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 body.badgegap .toast{bottom:calc(140px + env(safe-area-inset-bottom))}
 body.badgegap .nav::after{content:"";position:absolute;left:0;right:0;bottom:0;height:calc(58px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--bg) 96%,transparent);border-top:1px solid color-mix(in srgb,var(--line) 50%,transparent)}
+
+.cheatbtn{width:100%;margin:-2px 0 12px}
+details.cheat{border-top:1px solid var(--line)}
+details.cheat summary{list-style:none;cursor:pointer;padding:11px 2px;font-weight:700;display:flex;justify-content:space-between}
+details.cheat summary::after{content:"▾";color:var(--faint)}
+details.cheat[open] summary::after{content:"▴"}
+details.cheat summary::-webkit-details-marker{display:none}
+.cheat .cb{padding:0 2px 10px}
+.cheat .cr{display:grid;grid-template-columns:96px 1fr;gap:10px;padding:6px 0;border-top:1px dashed color-mix(in srgb,var(--line) 70%,transparent);font-size:13px;line-height:1.4}
+.cheat .cr:first-child{border-top:0}
+.cheat .cr b{color:var(--lust);font-size:12px}
+.cheat .cr span{color:var(--dim)}
+.cheat .cr span b{color:var(--text)}
 </style>
 </head>
 <body>
@@ -964,6 +977,65 @@ function renderSwash(c,t){
     </div>
     ${P?`<p class="tagline" style="margin:10px 2px 0">Precise Strike: +${P} precision on agile/finesse melee Strikes · ${P}d6 on a finisher</p>`:""}
   </div>`;
+}
+
+
+/* ============ overlay cheat sheet (summary of the table's rules PDF) ============ */
+function renderCheat(c,t){
+  const T = threshold(c), half = Math.floor(T/2), h = horny(c,t);
+  const will = n(c.saves?.will?.mod), lvl = n(c.level,1);
+  const sec = (title, body, open) => `<details class="cheat" ${open?"open":""}><summary>${title}</summary><div class="cb">${body}</div></details>`;
+  const row = (a,b) => `<div class="cr"><b>${a}</b><span>${b}</span></div>`;
+  return `<h2>Overlay cheat sheet</h2>
+  <p class="tagline" style="margin:-6px 0 12px">Numbers filled in for ${esc(charName(cur()))}. If something here and the rules PDF disagree, the PDF wins.</p>
+  ${sec("Lust", `
+    ${row("Threshold", `<b>${T}</b> = 8 + Con + half level (min 6)`)}
+    ${row("Gain", "Sexual damage: +1 per damage die (min 1) · crit: +1 more after doubling · start of turn while Grabbed/Restrained/Mounted by a Rapacious creature: +1 · spells/hazards usually 1d4 or 2")}
+    ${row("Lose", "Climax → 0 + Spent · 10 min rest out of a scene: −1 · Treat Wounds/Refocus (10 min, success): −1d4 · night's rest at a checkpoint: reset to 0")}
+    ${row("Afterglow", "10 min after climaxing, casual flirting adds no Lust (sexual damage still does)")}
+    ${row("Cap", "Never above Threshold. Anything that would push past it → Resist Climax")}`, true)}
+  ${sec("Bands", `
+    ${row("Composed", `0 – ${Math.max(0,half-1)} · no effect`)}
+    ${row("Flushed", `${half} – ${T-1} · <b>Horny 1</b>: −1 Perception and Will vs sexual effects, +1 to sexual actions`)}
+    ${row("Peak", `${T} · <b>Horny 2</b>: Resist Climax at the start of each turn · Off-Guard to whoever holds you`)}`)}
+  ${sec("Conditions", `
+    ${row("Horny 1–2", "Penalty = value to Perception and Will vs Lust/submission effects; bonus = value to your sexual actions")}
+    ${row("Exposed", "−1 AC · adjacent creatures can act on you without Strip · 2 actions to redress")}
+    ${row("Mounted", "Prone, Off-Guard, counts as Grabbed · −2 to non-unarmed attacks on the one on top · Escape as normal")}
+    ${row("Spent", "Slowed 1, −1 attacks and skill checks · 1 min or until new Lust · climaxing again → Slowed 2")}
+    ${row("Defeated", "Out of the fight, Off-Guard, no reactions · one Escape at the start of your turn · not Dying")}
+    ${row("Used", "Fatigued until a 10-min safe rest (already Fatigued → also Clumsy 1)")}
+    ${row("Denied", "Keep Lust · −1 Will · next sexual damage +1 Lust · ends on climax or 10 min out of a scene")}`)}
+  ${sec("Actions", `
+    ${row("Tease ◆", "Dip/Int/Perf/Dec vs Will DC, 30 ft · CS: +2 Lust & Off-Guard · S: +1 · CF: you +1 Lust & Off-Guard to them")}
+    ${row("Strip ◆◆", "Needs target held, Prone or Off-Guard · Athletics vs Reflex or Fort DC · S: Exposed · CF: you're Off-Guard")}
+    ${row("Sexual Advance ◆", "Sexual Strike (unarmed or special) · +1 vs Exposed targets")}
+    ${row("Mount ◆◆", "Needs target Prone/Grabbed/Restrained · Athletics vs Fort DC · S: Mounted +1 Lust · CF: you fall Prone")}
+    ${row("Breed ◆", "Needs Mounted, or Restrained + Exposed · sexual Strike +1 · hit: Off-Guard · 0 HP → Defeated")}
+    ${row("Resist Climax ◇", `Will (you ${sgn(will)}) vs DC 10 + Horny + level of who's responsible (+2 if held or Denied) · e.g. vs a level ${lvl} foe now: DC ${10+h+lvl} · CS: Denied, Lust ${T-1} · S: hold · F: climax, Spent · CF: also Defeated`)}
+    ${row("Cool Head ◆◆", `Will vs DC 15 + Horny (now DC ${15+h}) · once per round · CS: −4 & clear Denied · S: −2 · CF: +1`)}`)}
+  ${sec("Defeat", `
+    ${row("You're Defeated when", "0 HP from sexual damage (or a Rapacious foe declares a capture) · crit-fail Resist Climax while held · fail it at ≤50% HP while Mounted/Restrained by a Rapacious foe, on your 2nd climax of the encounter")}
+    ${row("In the fight", "One Escape at the start of your turn (success: free of Mounted, crawl 5 ft, still Defeated) · you can talk · no dying checks")}
+    ${row("Rescue", "Ally spends 2 actions + you succeed at a DC 15 Fortitude save · rescued → Used, Lust to half Threshold")}
+    ${row("“Not yet”", "Spend 1 Hero Point instead of being Defeated: stay at 1 HP, Lust to half Threshold, Denied · once per encounter")}`)}
+  ${sec("Wipes & checkpoints", `
+    ${row("Wipe", "Everyone present is down · 1 Call it · 2 Pick camera: play, summary or skip (lower option wins) · 3 One short beat · 4 Reload")}
+    ${row("Reload", "Back to the last checkpoint: HP, slots, focus and daily resources as they were then · you remember the wipe")}
+    ${row("Lingering (d8)", "1 Flushed memory · 2 Missing layer · 3 Marked · 4 Weak knees · 5 Sensitive · 6 Dream echo · 7 Stolen prize · 8 Stubborn pride — lasts until the next checkpoint")}
+    ${row("Checkpoint", "Inn, shrine or finished quest objective · note location, HP/resources, inventory, quest flags")}`)}
+  ${sec("Corruption (optional)", `
+    ${row("Gain", "+1 after a wipe, or a Defeat you weren't rescued from in the same scene")}
+    ${row("Lose", "−1 for a downtime day with a meaningful act of defiance or aftercare")}
+    ${row("1 Aware", "No Perception penalty from Flushed (Will penalty stays)")}
+    ${row("2 Altered", "Once per encounter: take +1 extra Lust on purpose for +2 to your next sexual action")}
+    ${row("3 Compromised", "Horny 1 while you see a Rapacious type that has Defeated you before")}
+    ${row("4 Rewritten", "GM may offer a mid-wipe bargain (a permanent small change) for an extra Hero Point — refusing is always allowed")}`)}
+  ${sec("Safety", `
+    ${row("Stop signal", "Pauses the scene, no debate · then skip, fade or rewind")}
+    ${row("Intensity", "Soft · Medium · Full — either person can lower it mid-scene")}
+    ${row("Aftercare", "A couple of minutes out of character after a heavy defeat or wipe")}`)}
+  <button class="btn" style="width:100%;margin-top:12px" data-a="close">Close</button>`;
 }
 
 /* ============ icons ============ */
@@ -1710,6 +1782,7 @@ function renderLust(c,t){
   const tease = [["diplomacy","Dip"],["intimidation","Int"],["performance","Perf"],["deception","Dec"]];
   return `<div class="card" style="border-color:color-mix(in srgb,var(--lust) 35%,var(--line))">
     <h3><span>${RN("lust","Lust")}</span> <span class="x">Threshold ${T} · Flushed at ${half}</span></h3>
+    <button class="btn small cheatbtn" data-a="cheat">📖 Cheat sheet</button>
     <div class="flex" style="justify-content:space-between">
       <div><span class="big lustnum" style="font-size:36px">${o.lust}</span><span class="muted"> / ${T}</span></div>
       <div style="text-align:right"><b style="color:${bandCol}">${bandName}</b>${h?`<div class="tagline">Horny ${h}</div>`:""}</div>
@@ -2165,6 +2238,7 @@ const A = {
   use(ds){ const c = cur().char, t = cur().track; const l = c.limited.find(x=>x.id===ds.id); if(!l) return; const left = l.max - n(t.uses[ds.id]), i = n(ds.i); const nl = (left===i+1)?i:i+1; t.uses[ds.id] = l.max - nl; markDirty(); render(); },
   qty(ds){ const t = cur().track; t.qty[ds.id] = Math.max(0, n(t.qty[ds.id]) + n(ds.v)); markDirty(); render(); },
   croll(){ doCustomRoll(); },
+  cheat(){ const {char:c, track:t} = cur(); showModal(renderCheat(c,t)); },
   gaptoggle(){ S.badgeGap = !badgeGap(); saveLocal(); render(); },
   cast(ds){
     const {char:c, track:t} = cur(); const e = c.spellcasting.find(x=>x.id===ds.e); if(!e) return;

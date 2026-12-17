@@ -1,6 +1,6 @@
 # Pocket Sheet
 
-A phone-friendly Pathfinder 2e character tracker. Import characters exported from FoundryVTT with the Pocket Sheet macro, track HP, conditions, spells, panache and more, and optionally post rolls to a Discord channel through a webhook.
+A phone-friendly character tracker. Import Pathfinder 2e characters exported from FoundryVTT with the Pocket Sheet macro, or build a Star Wars 5e (SW5e) character in the app with the step-by-step builder. Track HP, conditions, powers, spells, rests and more, and optionally post rolls to a Discord channel through a webhook.
 
 Open it at **https://ordelialys.github.io/pocket-sheet/** and use "Add to Home screen" to install it.
 

@@ -2937,7 +2937,7 @@ function swStrip(c,t){
         <div class="bar"><i style="width:${hpPct}%;background:${hpPct>50?"var(--good)":hpPct>25?"var(--accent)":"var(--hp)"}"></i><i style="width:${tmpPct}%;background:var(--temp)"></i></div>
       </button>
       <div class="chip"><small>AC</small><b>${swAC(c,t)}</b></div>
-      ${swlOf(t).on?`<button class="chip" data-a="tab" data-v="lust"><small>${esc(NM("lust","Lust"))}</small><b style="color:var(--lust)">${t.swl.lust}<span class="muted" style="font-size:12px;font-weight:500">/5</span></b></button>`:""}
+      ${swlOf(t).on?`<button class="chip" data-a="tab" data-v="lust"><small>${esc(NM("lust","Lust"))}</small><b style="color:var(--lust)">${t.swl.lust}<span class="muted" style="font-size:12px;font-weight:500">/6</span></b></button>`:""}
       ${pts!==null?`<button class="chip" data-a="tab" data-v="spells"><small>${c.sw.cast==="tech"?"Tech":"Force"}</small><b style="color:var(--focus)">${pts}</b></button>`:""}
       <button class="chip" data-a="swinsp"><small>Insp.</small><b style="color:var(--hero)">${t.insp?"★":"☆"}</b></button>
     </div>`;
@@ -3227,7 +3227,7 @@ const SWL_FEATS = [
  ["Brat","Bonus action, once per short rest: mouth off at a creature within 30 ft that can see or hear you. It makes a Wis save (DC 8 + prof + Cha) or, until the end of its next turn, has dis. on attacks against anyone but you and goes for you with grapples, teases or sexual acts if it can. If it does, you have adv. on your next escape or Cha check against it.","sr"],
  ["Commanding Voice","Bonus action, once per short rest: a one-word command; target makes a Wis save or must move closer or hesitate.","sr"]
 ];
-function swlOf(t){ return t.swl ||= {on:false, lust:0, level:"", feats:[], used:{}, firstFree:false}; }
+function swlOf(t){ return t.swl ||= {on:false, lust:0, level:"", feats:[], used:{}, firstFree:false, orgs:[], defeated:false}; }
 function swlHas(t,name){ return swlOf(t).feats.includes(name); }
 function swlStep(t){ return swlHas(t,"Enduring Body") ? 1 : 0; }
 function swlEffects(t){
@@ -3235,6 +3235,7 @@ function swlEffects(t){
   if(L >= 2+k) out.push("Dis. on Wis saves vs teasing / sexual provocation");
   if(L >= Math.min(5,4+k)) out.push("Dis. on attacks and focus-based checks");
   if(L >= 5) out.push("Dis. on all rolls and escape attempts");
+  if(o.defeated) out.unshift("DEFEATED");
   if(swlHas(t,"Battle Lust") && L >= 3) out.push("Battle Lust: +1 to attacks" + (L>=5?", adv. on first attack each turn":""));
   return out;
 }
@@ -3249,7 +3250,7 @@ function swlGain(t, base){
   if(a > 0 && swlHas(t,"Sensitive")){ a *= 2; why.push("Sensitive ×2"); }
   if(a > 0 && swlHas(t,"Resilient Will")){ a = Math.max(0, a-1); why.push("Resilient Will −1"); }
   if(a > 0 && swlHas(t,"Enduring Body") && !o.firstFree){ o.firstFree = true; a -= 1; why.push("Enduring Body: first point ignored"); }
-  o.lust = Math.max(0, Math.min(5, o.lust + a));
+  o.lust = Math.max(0, Math.min(6, o.lust + a));
   return [a, why.join(" · ")];
 }
 function swLustTab(c,t){
@@ -3259,11 +3260,13 @@ function swLustTab(c,t){
   const teaseSk = [["persuasion","Persuasion"],["performance","Performance"],["deception","Deception"]];
   const teaseBonus = (swlHas(t,"Tease Master")?2:0);
   return `${swAdvBar()}
-  <div class="card"><h3>${esc(NM("lust","Lust"))} <span class="x">0 – 5</span></h3>
-    <div class="flex" style="justify-content:center;gap:6px;margin:6px 0 10px">${[0,1,2,3,4,5].map(i=>`<button class="pill ${o.lust>=i&&i?"on":""}" style="min-width:40px;${o.lust===i?"outline:2px solid var(--lust)":""}" data-a="swlset" data-v="${i}">${i}</button>`).join("")}</div>
+  <div class="card"><h3>${esc(NM("lust","Lust"))} <span class="x">6 = orgasm</span></h3>
+    ${o.defeated?`<div class="cr" style="border:1px solid var(--lust);border-radius:10px;padding:8px;margin-bottom:8px"><b style="color:var(--lust)">Defeated</b><span>${(o.orgs||[]).length>=4?"4 orgasms this encounter":"2 orgasms from the same source"}</span><button class="x" data-a="swlundef">Clear</button></div>`:""}
+    <div class="flex" style="justify-content:center;gap:6px;margin:6px 0 10px">${[0,1,2,3,4,5,6].map(i=>`<button class="pill ${o.lust>=i&&i?"on":""}" style="min-width:40px;${o.lust===i?"outline:2px solid var(--lust)":""}" data-a="swlset" data-v="${i}">${i}</button>`).join("")}</div>
     <div class="grid2"><button class="btn primary" data-a="swlgain" data-v="1">+1 Lust</button><button class="btn" data-a="swlgain" data-v="2">+2 (intense)</button></div>
     <div class="grid2" style="margin-top:8px"><button class="btn" data-a="swlcalm">Calm down (short rest −${swlHas(t,"Quick Recovery")?2:1})</button><button class="btn" data-a="swlenc">New encounter</button></div>
     <div style="margin-top:10px">${eff.length ? eff.map(x=>`<div class="muted" style="font-size:13px">• ${esc(x)}</div>`).join("") : `<div class="faint" style="font-size:13px">No Lust penalties right now.</div>`}</div>
+    <div style="margin-top:10px"><b style="font-size:13px">Orgasms this encounter: ${(o.orgs||[]).length}</b>${(o.orgs||[]).length?`<div class="faint" style="font-size:12px">${o.orgs.map(esc).join(" · ")}</div>`:""}<div class="faint" style="font-size:12px">Next one resets Lust to ${Math.min(5,2+(o.orgs||[]).length)}.</div></div>
     <p class="faint" style="font-size:12px;margin:8px 0 0">Attack rolls at Lust 4+ and every roll at Lust 5 are rolled with disadvantage automatically. Wis saves vs teasing aren't, so pick Disadvantage above for those.</p>
   </div>
   <div class="card"><h3>Tease <span class="x">action · vs target's Wis save</span></h3>
@@ -3279,7 +3282,7 @@ function swLustTab(c,t){
     ${lv && o.feats.length < max ? `<details class="cheat" style="margin-top:8px"><summary>Add a feat</summary><div class="cb">${SWL_FEATS.filter(f=>!o.feats.includes(f[0])).map(f=>`<button class="rollrow" style="width:100%;text-align:left" data-a="swlfeat" data-k="${esc(f[0])}"><span><b>${esc(f[0])}</b><br><span class="faint" style="font-size:12px">${esc(f[1])}</span></span></button>`).join("")}</div></details>` : ""}
   </div>
   <div class="card"><h3>Rules cheat sheet</h3>
-  ${sec("Lust", `${row("Gain 1","Successful tease against you, a sexual grapple, or a sexual act (2 if intense)")}${row("Lose 1","Short rest spent recovering composure, or other agreed means")}${row("2+","Dis. on Wis saves vs teasing / provocation")}${row("4+","Dis. on attacks and focus-based checks")}${row("5","Dis. on all rolls and escape attempts until Lust drops")}`, true)}
+  ${sec("Lust", `${row("Gain 1","Successful tease against you, a sexual grapple, or a sexual act (2 if intense)")}${row("Lose 1","Short rest spent recovering composure, or other agreed means")}${row("2+","Dis. on Wis saves vs teasing / provocation")}${row("4+","Dis. on attacks and focus-based checks")}${row("5","Dis. on all rolls and escape attempts until Lust drops")}${row("6","Orgasm · Lust resets to 2 after the first, 3 after the second, 4 after the third, and so on")}${row("Defeated","2 orgasms from the same creature or cause, or 4 in one encounter")}`, true)}
   ${sec("Grapples & acts", `${row("Grapple","Normal grapple rules")}${row("Act","Grappler's action while still grappling · target may try to escape first · if that fails, +1 Lust (2 if intense)")}${row("Optional","Contested Str/Dex vs Athletics, Acrobatics or Con save for how far it goes")}${row("After","GM may add one minor effect (dis. on next roll, narrative). Exhaustion only for extreme cases")}`)}
   ${sec("Table", `${row("Who","Adult characters, adult players")}${row("Consent","Can be withdrawn at any time")}${row("Detail","Up to the table")}`)}
   </div>`;
@@ -3635,10 +3638,23 @@ Object.assign(A, {
   /* ---- play ---- */
   swadv(ds){ swAdv = n(ds.v); render(); },
   swltoggle(){ const o = swlOf(cur().track); o.on = !o.on; markDirty(); render(); toast("Lewd rules", o.on?"On":"Off", charName(cur())); },
-  swlset(ds){ swlOf(cur().track).lust = n(ds.v); markDirty(); render(); },
-  swlgain(ds){ const t = cur().track; const [a, why] = swlGain(t, n(ds.v)); markDirty(); render(); toast("Lust", "+"+a, why || ("Now "+t.swl.lust+"/5")); },
+  swlset(ds){ swlOf(cur().track).lust = n(ds.v); markDirty(); render(); if(n(ds.v)>=6) A.swlorgask(); },
+  swlgain(ds){ const t = cur().track; const [a, why] = swlGain(t, n(ds.v)); markDirty(); render(); if(t.swl.lust>=6) A.swlorgask(); else toast("Lust", "+"+a, why || ("Now "+t.swl.lust+"/6")); },
+  swlorgask(){ const o = swlOf(cur().track); const prev = [...new Set(o.orgs||[])].filter(x=>x!=="Unknown");
+    showModal(`<h2>Orgasm!</h2><p class="muted" style="margin-top:0">Lust hit 6. Who or what caused it? Two from the same source means Defeated.</p>
+      ${prev.length?`<div class="flex wrap" style="margin-bottom:10px">${prev.map(x=>`<button class="pill" data-a="swlorg" data-k="${esc(x)}">${esc(x)}</button>`).join("")}</div>`:""}
+      <div class="flex"><input id="swlsrcin" class="rollin" placeholder="e.g. Twi'lek smuggler, spice cloud" autocomplete="off"><button class="btn primary" data-a="swlorg">OK</button></div>
+      <button class="btn" style="width:100%;margin-top:8px" data-a="swlorg" data-k="Unknown">Skip (don't track source)</button>`); },
+  swlorg(ds){ const o = swlOf(cur().track); o.orgs ||= [];
+    const src = ds.k || (document.getElementById("swlsrcin")?.value || "").trim() || "Unknown";
+    o.orgs.push(src); const cnt = o.orgs.length, same = src==="Unknown" ? 0 : o.orgs.filter(x=>x.toLowerCase()===src.toLowerCase()).length;
+    o.lust = Math.min(5, 1 + cnt);
+    const def = cnt >= 4 || same >= 2; if(def) o.defeated = true;
+    markDirty(); closeModal(); render();
+    toast(def ? "Defeated" : "Orgasm #" + cnt, def ? "✕" : String(o.lust), def ? (cnt>=4 ? "4 orgasms this encounter" : "2 from " + src) : "Lust reset to " + o.lust + (src!=="Unknown" ? " · " + src : "")); },
+  swlundef(){ swlOf(cur().track).defeated = false; markDirty(); render(); },
   swlcalm(){ const t = cur().track, o = swlOf(t); o.lust = Math.max(0, o.lust - (swlHas(t,"Quick Recovery")?2:1)); for(const nm of o.feats){ const f = SWL_FEATS.find(x=>x[0]===nm); if(f && f[2]==="sr") delete o.used[nm]; } markDirty(); render(); toast("Calmed down", String(o.lust), "Short-rest feats ready again"); },
-  swlenc(){ const o = swlOf(cur().track); o.firstFree = false; markDirty(); render(); toast("New encounter", "↻", "Enduring Body point reset"); },
+  swlenc(){ const o = swlOf(cur().track); o.firstFree = false; o.orgs = []; o.defeated = false; markDirty(); render(); toast("New encounter", "↻", "Orgasm count, Defeated and Enduring Body reset"); },
   swllevel(ds){ const o = swlOf(cur().track); o.level = ds.v; o.feats = o.feats.slice(0, SWL_LEVELS[ds.v][1]); markDirty(); render(); },
   swlfeat(ds){ const o = swlOf(cur().track); const i = o.feats.indexOf(ds.k); if(i>=0) o.feats.splice(i,1); else o.feats.push(ds.k); markDirty(); render(); },
   swluse(ds){ const o = swlOf(cur().track); o.used[ds.k] = !o.used[ds.k]; markDirty(); render(); },

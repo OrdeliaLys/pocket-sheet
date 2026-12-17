@@ -1214,7 +1214,7 @@ function glyph(a){
 }
 
 /* ============ custom names ============ */
-function tabsForRename(t){ const l = (isSW(cur()) ? SW_TABS : TABS).map(([k,,lab])=>[k,lab]); if(!isSW(cur()) && ovOf(t).on) l.splice(1,0,["lust", NM("lust","Lust")]); return l; }
+function tabsForRename(t){ const l = (isSW(cur()) ? SW_TABS : TABS).map(([k,,lab])=>[k,lab]); if(isSW(cur()) ? swlOf(t).on : ovOf(t).on) l.splice(1,0,["lust", NM("lust","Lust")]); return l; }
 function charName(e){ return (e && e.names && e.names.char) || e?.char?.name || "?"; }
 function NM(key, def){ const e = cur(); return (e && e.names && e.names[key]) || def; }
 function RN(key, def){ return esc(NM(key, def)) + (S.editNames ? `<button class="rn" data-a="rename" data-k="${esc(key)}" data-f="${esc(def)}" aria-label="Rename">✎</button>` : ""); }
@@ -1663,7 +1663,7 @@ function render(){
   nav.hidden = false;
   const ic = THEMES[themeKey()].icons;
   const sw = isSW(e); if(sw) swDerive(e.char);
-  const ovTab = !sw && ovOf(e.track).on;
+  const ovTab = sw ? swlOf(e.track).on : ovOf(e.track).on;
   if(S.tab==="lust" && !ovTab) S.tab = "play";
   const baseTabs = sw ? SW_TABS.filter(x=>x[0]!=="spells" || e.char.sw.cast!=="none" || e.char.powers.length) : TABS;
   if(!baseTabs.some(x=>x[0]===S.tab) && S.tab!=="lust") S.tab = "play";
@@ -2870,7 +2870,7 @@ function swFreshTrack(c, old, oldMax){
     ds:{s:0,f:0}, hdUsed:0, ptsUsed:0, high:{}, insp:false, conc:"", infuse:null, credits:n(c.credits),
     hero:0, focus:0, dying:0, wounded:0, doomed:0, shield:0, raised:false, used:{}, exp:{}, innate:{} };
   if(old){
-    for(const k of ["notes","customItems","qty","credits","infuse","insp"]) if(old[k] !== undefined) t[k] = clone(old[k]);
+    for(const k of ["notes","customItems","qty","credits","infuse","insp","swl"]) if(old[k] !== undefined) t[k] = clone(old[k]);
     const grew = Math.max(0, c.sw.hpMax - n(oldMax, c.sw.hpMax));   // levelling up adds the new HP
     t.hp = Math.min(c.sw.hpMax, n(old.hp, c.sw.hpMax) + grew); t.temp = n(old.temp); t.conds = clone(old.conds||{}); t.uses = clone(old.uses||{});
     t.ds = clone(old.ds||{s:0,f:0}); t.hdUsed = Math.min(n(old.hdUsed), c.level); t.ptsUsed = Math.min(n(old.ptsUsed), n(c.sw.pts)); t.high = clone(old.high||{}); t.conc = old.conc||"";
@@ -2912,6 +2912,7 @@ function swAdvBar(){
 }
 function swRoll(label, mod, opts){
   opts = opts || {};
+  if(!opts.forceDis){ const e = cur(); if(isSW(e)) opts.forceDis = swlDis(e.track, opts.attack) || undefined; }
   const a = d(20), b = d(20); let r = a, how = `d20 ${a}`;
   const mode = opts.forceDis ? (swAdv > 0 ? 0 : -1) : swAdv;
   if(mode){ r = mode>0 ? Math.max(a,b) : Math.min(a,b); how = `${mode>0?"adv":"dis"} [${a}, ${b}]`; }
@@ -2936,6 +2937,7 @@ function swStrip(c,t){
         <div class="bar"><i style="width:${hpPct}%;background:${hpPct>50?"var(--good)":hpPct>25?"var(--accent)":"var(--hp)"}"></i><i style="width:${tmpPct}%;background:var(--temp)"></i></div>
       </button>
       <div class="chip"><small>AC</small><b>${swAC(c,t)}</b></div>
+      ${swlOf(t).on?`<button class="chip" data-a="tab" data-v="lust"><small>${esc(NM("lust","Lust"))}</small><b style="color:var(--lust)">${t.swl.lust}<span class="muted" style="font-size:12px;font-weight:500">/5</span></b></button>`:""}
       ${pts!==null?`<button class="chip" data-a="tab" data-v="spells"><small>${c.sw.cast==="tech"?"Tech":"Force"}</small><b style="color:var(--focus)">${pts}</b></button>`:""}
       <button class="chip" data-a="swinsp"><small>Insp.</small><b style="color:var(--hero)">${t.insp?"★":"☆"}</b></button>
     </div>`;
@@ -3179,13 +3181,107 @@ function swMore(c,t){
   <div class="card"><h3>Optional rules</h3>
     <div class="res"><div class="lbl">Condition screen effects</div><button class="switch ${S.condFx!==false?"on":""}" data-a="cfxtoggle" role="switch" aria-checked="${S.condFx!==false}" aria-label="Condition effects"><i></i></button></div>
     <div class="res"><div class="lbl">Conditions hinder the app</div><button class="switch ${S.hinder!==false?"on":""}" data-a="hdtoggle" role="switch" aria-checked="${S.hinder!==false}" aria-label="Conditions hinder the app"><i></i></button></div>
+    <div class="res"><div class="lbl">Lewd rules (SW5e)<small>Adds the Lust tab, Lewdness level and lewd feats for ${esc(charName(cur()))}</small></div><button class="switch ${swlOf(t).on?"on":""}" data-a="swltoggle" role="switch" aria-checked="${swlOf(t).on}" aria-label="Lewd rules"><i></i></button></div>
   </div>
   <div class="card"><h3>Notes <span class="x">saved automatically</span></h3>
     <textarea id="notes" class="notes" placeholder="Contacts, ship name, bounties, what's next…">${esc(t.notes)}</textarea>
   </div>
   <p class="faint center" style="font-size:12px">Star Wars 5e character · built in Pocket Sheet</p>`;
 }
-const SW_BODY = { play:swPlay, stats:swStats, attacks:swActions, spells:swPowers, features:swFeatures, gear:swGear, more:swMore };
+const SW_BODY = { play:swPlay, stats:swStats, attacks:swActions, spells:swPowers, features:swFeatures, gear:swGear, more:swMore, lust:swLustTab };
+/* ---- SW5e adult overlay (table's "Lewd Rules" + "Lewd Feats" PDFs, summarised) ---- */
+const SWL_LEVELS = {virgin:["Virgin",1,""],inexp:["Inexperienced",2,""],exp:["Experienced",3,""],lustful:["Lustful",1,"+1 to one ability score (add it in Edit)"]};
+const SWL_FEATS = [
+ ["Robosexual","Adv. on Cha checks to tease/seduce droids; droids have dis. on saves vs your teasing."],
+ ["Tease Master","+2 to Cha checks to tease or distract. Tease as a bonus action once per short rest.","sr"],
+ ["Escapist","Adv. on checks to escape sexual grapples. Once per long rest, escape one as a reaction.","lr"],
+ ["Enduring Body","Ignore the first Lust each encounter. Lust penalties start one step later."],
+ ["Sensitive","Gain Lust twice as fast. Adv. on Cha (Performance/Persuasion) while at Lust 2+."],
+ ["Quick Recovery","Short rest calming down removes 2 Lust. Once per long rest: −1 Lust as a bonus action.","lr"],
+ ["Voluptuous","Adv. on Cha checks to tease/seduce humanoids drawn to your build. Once per long rest: a target that sees you makes a Wis save or gains 1 Lust.","lr"],
+ ["Petite Frame","Adv. on Acrobatics to escape grapples. Larger grapplers have dis. on the initial grapple check."],
+ ["Athletic Build","+1 Str or Dex (max 20, add it in Edit). Adv. on Athletics to start or keep a sexual grapple."],
+ ["Flexible","Adv. on Acrobatics in sexual situations or escaping bonds. Disengage as a bonus action while sexually grappled."],
+ ["Dominant Aura","Adv. on Intimidation in a sexual context. Targets you've teased have dis. on their next save vs you."],
+ ["Submissive Allure","Others have adv. to sexually grapple you; you have adv. on Cha checks vs whoever holds you or acted on you this encounter."],
+ ["Voice of Seduction","Tease at up to 30 ft. +1 to Persuasion or Performance (your pick)."],
+ ["Exhibitionist","Adv. on Cha to tease while exposed. On a successful tease you may take 1 Lust so the target takes 2."],
+ ["Pain into Pleasure","Hit while sexually grappled or during an act: take 1 Lust to cut the damage by your Con mod (min 1)."],
+ ["Battle Lust","At Lust 3+: +1 to attack rolls. At Lust 5: adv. on your first attack each turn."],
+ ["Innocent Facade","Adv. on Deception to seem inexperienced or unwilling. The first grapple or tease against you each encounter has dis."],
+ ["Experienced Lover","When you do or receive a sexual act, add 1d4 to a Cha check before the end of your next turn. Extra Lust only if you choose."],
+ ["Force Sensitivity (Lewd)","Once per short rest add your Wis mod to a Cha check to tease or resist teasing. Needs Force use.","sr"],
+ ["Dirty Fighter","Once per turn when you hit in melee, make a free tease attempt against that target."],
+ ["Alluring Form","+1 Cha (max 20, add it in Edit). Creatures attracted to your species have dis. on Wis saves vs your teasing."],
+ ["Resilient Will","Adv. on Wis and Con saves vs sexual acts and Lust. All Lust you gain is reduced by 1."],
+ ["Hypnotic Movements","Action, once per short rest: chosen creatures within 15 ft that see you make a Wis save or gain 1 Lust.","sr"],
+ ["Size Queen / King","Adv. on checks in sexual interactions with bigger creatures. Gain 1 temp HP per size larger (max 5) when it happens."],
+ ["Droid Interface","Adv. on all checks for sexual acts with droids; you may lose 1 Lust after one."],
+ ["Pheromone Presence","Creatures starting their turn within 5 ft make a Con save or gain 1 Lust. Ends if you're incapacitated; you can suppress it."],
+ ["Multi-Orgasmic","After a sexual act you may take 2 Lust: adv. on Cha checks and ignore Lust penalties until the end of your next turn."],
+ ["Seductive Scholar","Adv. on Int checks for sexual or anatomical knowledge. Once per long rest, bonus action: give an ally adv. on a tease.","lr"],
+ ["Iron Grip","Adv. on Athletics to start and keep sexual grapples. Those you grapple have dis. on escapes."],
+ ["Blushing Maiden / Maiden","The first time you gain Lust in an encounter, make a Persuasion check vs one creature that sees you; success: it gains 1 Lust."],
+ ["Adaptive Body","After a sexual act on you, resist further Lust from that creature for the encounter (it needs a harder check)."],
+ ["Commanding Voice","Bonus action, once per short rest: a one-word command; target makes a Wis save or must move closer or hesitate.","sr"]
+];
+function swlOf(t){ return t.swl ||= {on:false, lust:0, level:"", feats:[], used:{}, firstFree:false}; }
+function swlHas(t,name){ return swlOf(t).feats.includes(name); }
+function swlStep(t){ return swlHas(t,"Enduring Body") ? 1 : 0; }
+function swlEffects(t){
+  const o = swlOf(t), L = o.lust, k = swlStep(t), out = [];
+  if(L >= 2+k) out.push("Dis. on Wis saves vs teasing / sexual provocation");
+  if(L >= Math.min(5,4+k)) out.push("Dis. on attacks and focus-based checks");
+  if(L >= 5) out.push("Dis. on all rolls and escape attempts");
+  if(swlHas(t,"Battle Lust") && L >= 3) out.push("Battle Lust: +1 to attacks" + (L>=5?", adv. on first attack each turn":""));
+  return out;
+}
+function swlDis(t, attack){
+  const o = swlOf(t); if(!o.on || o.ignore) return "";
+  if(o.lust >= 5) return "Lust 5";
+  if(attack && o.lust >= Math.min(5,4+swlStep(t))) return "Lust " + o.lust;
+  return "";
+}
+function swlGain(t, base){
+  const o = swlOf(t); let a = base, why = [];
+  if(a > 0 && swlHas(t,"Sensitive")){ a *= 2; why.push("Sensitive ×2"); }
+  if(a > 0 && swlHas(t,"Resilient Will")){ a = Math.max(0, a-1); why.push("Resilient Will −1"); }
+  if(a > 0 && swlHas(t,"Enduring Body") && !o.firstFree){ o.firstFree = true; a -= 1; why.push("Enduring Body: first point ignored"); }
+  o.lust = Math.max(0, Math.min(5, o.lust + a));
+  return [a, why.join(" · ")];
+}
+function swLustTab(c,t){
+  const o = swlOf(t), lv = SWL_LEVELS[o.level], max = lv ? lv[1] : 0, eff = swlEffects(t);
+  const row = (a,b) => `<div class="cr"><b>${a}</b><span>${b}</span></div>`;
+  const sec = (title, body, open) => `<details class="cheat" ${open?"open":""}><summary>${title}</summary><div class="cb">${body}</div></details>`;
+  const teaseSk = [["persuasion","Persuasion"],["performance","Performance"],["deception","Deception"]];
+  const teaseBonus = (swlHas(t,"Tease Master")?2:0);
+  return `${swAdvBar()}
+  <div class="card"><h3>${esc(NM("lust","Lust"))} <span class="x">0 – 5</span></h3>
+    <div class="flex" style="justify-content:center;gap:6px;margin:6px 0 10px">${[0,1,2,3,4,5].map(i=>`<button class="pill ${o.lust>=i&&i?"on":""}" style="min-width:40px;${o.lust===i?"outline:2px solid var(--lust)":""}" data-a="swlset" data-v="${i}">${i}</button>`).join("")}</div>
+    <div class="grid2"><button class="btn primary" data-a="swlgain" data-v="1">+1 Lust</button><button class="btn" data-a="swlgain" data-v="2">+2 (intense)</button></div>
+    <div class="grid2" style="margin-top:8px"><button class="btn" data-a="swlcalm">Calm down (short rest −${swlHas(t,"Quick Recovery")?2:1})</button><button class="btn" data-a="swlenc">New encounter</button></div>
+    <div style="margin-top:10px">${eff.length ? eff.map(x=>`<div class="muted" style="font-size:13px">• ${esc(x)}</div>`).join("") : `<div class="faint" style="font-size:13px">No Lust penalties right now.</div>`}</div>
+    <p class="faint" style="font-size:12px;margin:8px 0 0">Attack rolls at Lust 4+ and every roll at Lust 5 are rolled with disadvantage automatically. Wis saves vs teasing aren't, so pick Disadvantage above for those.</p>
+  </div>
+  <div class="card"><h3>Tease <span class="x">action · vs target's Wis save</span></h3>
+    <div class="grid2" style="grid-template-columns:repeat(3,1fr)">${teaseSk.map(([k,l])=>`<button class="btn" data-a="roll5" data-l="Tease (${l})" data-m="${n(c.sw.skills?.[k]) + teaseBonus}">${l}<br><b>${sgn(n(c.sw.skills?.[k]) + teaseBonus)}</b></button>`).join("")}</div>
+    <p class="faint" style="font-size:12px;margin:8px 0 0">Success: target gains 1 Lust and dis. on its next attack.${teaseBonus?" Includes Tease Master +2.":""}</p>
+  </div>
+  <div class="card"><h3>Lewdness level</h3>
+    <div class="flex wrap">${Object.entries(SWL_LEVELS).map(([k,[l,nf]])=>`<button class="pill ${o.level===k?"on":""}" data-a="swllevel" data-v="${k}">${l} · ${nf} feat${nf>1?"s":""}</button>`).join("")}</div>
+    ${lv&&lv[2]?`<p class="faint" style="font-size:12px;margin:8px 0 0">${lv[2]}</p>`:""}
+  </div>
+  <div class="card"><h3>Lewd feats <span class="x">${o.feats.length} / ${max}</span></h3>
+    ${o.feats.length ? o.feats.map(nm=>{ const f = SWL_FEATS.find(x=>x[0]===nm)||[nm,""]; const u = f[2]; return `<div class="cr" style="align-items:flex-start"><b>${esc(nm)}</b><span>${esc(f[1])}${u?`<br><button class="pill ${o.used[nm]?"":"on"}" style="margin-top:4px" data-a="swluse" data-k="${esc(nm)}">${o.used[nm]?"Used":"Ready"} · ${u==="sr"?"short rest":"long rest"}</button>`:""}</span><button class="x" data-a="swlfeat" data-k="${esc(nm)}">✕</button></div>`; }).join("") : `<p class="faint" style="font-size:13px;margin:0">${lv?"Pick your feats below.":"Pick a Lewdness level first."}</p>`}
+    ${lv && o.feats.length < max ? `<details class="cheat" style="margin-top:8px"><summary>Add a feat</summary><div class="cb">${SWL_FEATS.filter(f=>!o.feats.includes(f[0])).map(f=>`<button class="rollrow" style="width:100%;text-align:left" data-a="swlfeat" data-k="${esc(f[0])}"><span><b>${esc(f[0])}</b><br><span class="faint" style="font-size:12px">${esc(f[1])}</span></span></button>`).join("")}</div></details>` : ""}
+  </div>
+  <div class="card"><h3>Rules cheat sheet</h3>
+  ${sec("Lust", `${row("Gain 1","Successful tease against you, a sexual grapple, or a sexual act (2 if intense)")}${row("Lose 1","Short rest spent recovering composure, or other agreed means")}${row("2+","Dis. on Wis saves vs teasing / provocation")}${row("4+","Dis. on attacks and focus-based checks")}${row("5","Dis. on all rolls and escape attempts until Lust drops")}`, true)}
+  ${sec("Grapples & acts", `${row("Grapple","Normal grapple rules")}${row("Act","Grappler's action while still grappling · target may try to escape first · if that fails, +1 Lust (2 if intense)")}${row("Optional","Contested Str/Dex vs Athletics, Acrobatics or Con save for how far it goes")}${row("After","GM may add one minor effect (dis. on next roll, narrative). Exhaustion only for extreme cases")}`)}
+  ${sec("Table", `${row("Who","Adult characters, adult players")}${row("Consent","Can be withdrawn at any time")}${row("Detail","Up to the table")}`)}
+  </div>`;
+}
 
 /* ---- the step-by-step builder ---- */
 let wz = null; // { step, draft, editId }
@@ -3536,6 +3632,14 @@ Object.assign(A, {
   },
   /* ---- play ---- */
   swadv(ds){ swAdv = n(ds.v); render(); },
+  swltoggle(){ const o = swlOf(cur().track); o.on = !o.on; markDirty(); render(); toast("Lewd rules", o.on?"On":"Off", charName(cur())); },
+  swlset(ds){ swlOf(cur().track).lust = n(ds.v); markDirty(); render(); },
+  swlgain(ds){ const t = cur().track; const [a, why] = swlGain(t, n(ds.v)); markDirty(); render(); toast("Lust", "+"+a, why || ("Now "+t.swl.lust+"/5")); },
+  swlcalm(){ const t = cur().track, o = swlOf(t); o.lust = Math.max(0, o.lust - (swlHas(t,"Quick Recovery")?2:1)); for(const nm of o.feats){ const f = SWL_FEATS.find(x=>x[0]===nm); if(f && f[2]==="sr") delete o.used[nm]; } markDirty(); render(); toast("Calmed down", String(o.lust), "Short-rest feats ready again"); },
+  swlenc(){ const o = swlOf(cur().track); o.firstFree = false; markDirty(); render(); toast("New encounter", "↻", "Enduring Body point reset"); },
+  swllevel(ds){ const o = swlOf(cur().track); o.level = ds.v; o.feats = o.feats.slice(0, SWL_LEVELS[ds.v][1]); markDirty(); render(); },
+  swlfeat(ds){ const o = swlOf(cur().track); const i = o.feats.indexOf(ds.k); if(i>=0) o.feats.splice(i,1); else o.feats.push(ds.k); markDirty(); render(); },
+  swluse(ds){ const o = swlOf(cur().track); o.used[ds.k] = !o.used[ds.k]; markDirty(); render(); },
   roll5(ds){ swRoll(ds.l, n(ds.m), {attack: !!ds.atk}); },
   swinsp(){ const t = cur().track; t.insp = !t.insp; markDirty(); render(); toast("Inspiration", t.insp?"★":"☆", t.insp?"You have inspiration":"Inspiration spent"); },
   swhurt(){
@@ -3619,7 +3723,7 @@ Object.assign(A, {
       <ul class="muted" style="padding-left:20px;font-size:14px;margin-top:0"><li>Restore all HP</li><li>Get back half your hit dice</li><li>Restore all power points and abilities</li><li>Lower exhaustion by 1</li><li>End Infuse Item (pick a new one after)</li></ul>
       <div class="grid2"><button class="btn primary" data-a="swdolong">Rest</button><button class="btn" data-a="close">Cancel</button></div>`);
   },
-  swdolong(){
+  swdolong(){ { const o = cur().track.swl; if(o){ o.used = {}; o.firstFree = false; } }
     const {char:c, track:t} = cur();
     t.hp = c.hp.max; t.temp = 0; t.ds = {s:0,f:0}; t.ptsUsed = 0; t.high = {}; t.conc = ""; t.concKey = ""; t.eshield = false;
     t.hdUsed = Math.max(0, n(t.hdUsed) - Math.max(1, Math.floor(c.level/2)));

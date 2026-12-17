@@ -2825,7 +2825,9 @@ function swDerive(c){
   d.passive = 10 + d.skills.perception;
   const hd = n(c.hd, cl.hd);
   d.hd = hd;
-  d.hpAuto = Math.max(1, hd + m.con + (L-1) * (Math.floor(hd/2) + 1 + m.con) + L * n(c.hpPerLevel));
+  const avg = Math.floor(hd/2) + 1; let hpUp = 0;
+  for(let l = 2; l <= L; l++) hpUp += Math.max(avg, n(c.hpRolls?.[l], avg)) + m.con;   // rolled HP, never below the average
+  d.hpAuto = Math.max(1, hd + m.con + hpUp + L * n(c.hpPerLevel));
   d.hpMax = c.hpMode === "manual" && n(c.hpManual) > 0 ? n(c.hpManual) : d.hpAuto;
   const cast = c.caster?.type || "none";
   d.cast = cast;
@@ -3318,8 +3320,8 @@ function renderWizard(){
         <div class="stat"><small>HP</small><b>${sd.hpMax}</b></div><div class="stat"><small>AC</small><b>${sd.ac}</b></div><div class="stat"><small>Init</small><b>${sgn(sd.init)}</b></div>
         <div class="stat"><small>Prof.</small><b>+${sd.pb}</b></div><div class="stat"><small>Speed</small><b>${n(D.speedFt,30)}</b></div><div class="stat"><small>Passive</small><b>${sd.passive}</b></div></div>
       <div class="rankhead" style="margin-top:14px"><b style="font-size:13px">Hit points</b><span class="tagline">d${sd.hd} + Con ${sgn(sd.mod.con)} per level</span></div>
-      <div class="seg" style="grid-template-columns:1fr 1fr">${[["avg","Fixed (average)"],["manual","I rolled"]].map(([k,l])=>`<button class="${(D.hpMode||"avg")===k?"on":""}" data-a="wzhp" data-v="${k}">${l}</button>`).join("")}</div>
-      ${D.hpMode==="manual"?wzLabel("Max HP", wzInput("hpManual", D.hpManual||sd.hpAuto, 'inputmode="numeric" data-num="1"')):wzTip(`Level 1: ${sd.hd} + Con. Each later level: ${Math.floor(sd.hd/2)+1} + Con. That's ${sd.hpAuto}.`)}
+      <div class="seg" style="grid-template-columns:1fr 1fr">${[["avg","Roll (min. average)"],["manual","Type it in"]].map(([k,l])=>`<button class="${(D.hpMode||"avg")===k?"on":""}" data-a="wzhp" data-v="${k}">${l}</button>`).join("")}</div>
+      ${D.hpMode==="manual"?wzLabel("Max HP", wzInput("hpManual", D.hpManual||sd.hpAuto, 'inputmode="numeric" data-num="1"')):wzTip(`Level 1: ${sd.hd} + Con. Each later level rolls a d${sd.hd} when you save — anything under ${Math.floor(sd.hd/2)+1} counts as ${Math.floor(sd.hd/2)+1} — plus Con.${Object.keys(D.hpRolls||{}).filter(l=>n(l)<=n(D.level,1)).length?` Rolled so far: ${Object.entries(D.hpRolls).filter(([l])=>n(l)<=n(D.level,1)).map(([l,r])=>`Lv ${l}: ${r}`).join(", ")}.`:""} Max HP now: ${sd.hpAuto}${D.level>1&&Object.keys(D.hpRolls||{}).length<n(D.level)-1?" (new levels count as average until rolled)":""}.`)}
       <div class="res" style="margin-top:6px"><div class="lbl">Extra HP per level<small>e.g. from a feat</small></div>${wzStep("hpPerLevel", n(D.hpPerLevel), 0, 3)}</div>
       <p class="muted" style="font-size:13px">${esc([D.species, swCls(D).name, D.archetype].filter(Boolean).join(" · "))} · level ${D.level}${D.background?" · "+esc(D.background):""}</p>
       ${!D.name.trim()?`<p class="tagline" style="color:var(--hp)">Give your character a name (step 1).</p>`:""}`;
@@ -3359,7 +3361,9 @@ document.addEventListener("change", ev => {
 }, true);
 function wzRender(){ const y = window.scrollY; render(); window.scrollTo(0, y); }
 function swSave(){
-  const D = wz.draft; swDerive(D);
+  const D = wz.draft;
+  const hpNote = swRollHP(D, wz.editId ? n(S.chars[wz.editId]?.char?.level, 1) : 1);
+  swDerive(D);
   const id = wz.editId || safeId("sw-" + slugify(D.name || "character") + "-" + Date.now().toString(36));
   D.id = id; D.updatedBuild = Date.now();
   const old = S.chars[id];
@@ -3368,7 +3372,21 @@ function swSave(){
   S.chars[id] = { ...(old||{}), char:D, track: tr, updated:Date.now(), theme: old?.theme || S.defaultTheme || "hud" };
   S.active = id; const isNew = !wz.editId; wz = null; S.tab = "play";
   markDirty(id); render(); window.scrollTo(0,0);
-  toast(isNew ? "Character created" : "Saved", "✦", esc(charName(S.chars[id])));
+  if(hpNote){ toast("HP roll", "+" + hpNote.gain, esc(hpNote.text)); postEvent(`⬆ Level ${D.level}`, `HP ${hpNote.text}`, 0x6cbf73, id); }
+  else toast(isNew ? "Character created" : "Saved", "✦", esc(charName(S.chars[id])));
+}
+// roll the hit die for each newly gained level; a roll below the average counts as the average
+function swRollHP(D, fromLevel){
+  D.hpRolls ||= {};
+  for(const k of Object.keys(D.hpRolls)) if(n(k) > n(D.level,1)) delete D.hpRolls[k];
+  if(D.hpMode === "manual") return null;
+  const hd = n(D.hd, swCls(D).hd), avg = Math.floor(hd/2) + 1, con = swMod(swScore(D,"con")), parts = []; let gain = 0;
+  for(let l = Math.max(2, fromLevel + 1); l <= n(D.level,1); l++){
+    if(D.hpRolls[l] !== undefined) continue;
+    const r = d(hd); D.hpRolls[l] = r; const g = Math.max(r, avg) + con; gain += g;
+    parts.push(`Lv ${l}: d${hd} rolled ${r}${r < avg ? ` → average ${avg}` : ""} ${con<0?"−":"+"} ${Math.abs(con)} Con = +${g}`);
+  }
+  return parts.length ? { gain, text: parts.join(" · ") } : null;
 }
 function swPowerModal(p){
   const D = swTarget(), have = new Set((D.powers||[]).map(x=>x.key).filter(Boolean));

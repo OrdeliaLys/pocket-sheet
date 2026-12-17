@@ -1477,10 +1477,11 @@ function detailsKey(k){ return openSet.has(k) ? "open" : ""; }
 
 function applyFx(){
   const b = document.body, e = cur(), fx = document.getElementById("fx");
-  const t = e?.track, c = e?.char, o = t ? ovOf(t) : null;
+  const t = e?.track, c = e?.char, sw = isSW(e), o = t ? (sw ? swlOf(t) : ovOf(t)) : null;
   const live = !!(o && o.on && themeKey()==="velvet");
-  const band = live ? horny(c,t) : 0;
-  const flags = { band, held: live && heldNow(t) ? 1 : 0, denied: live && t.conds.denied ? 1 : 0, spent: live && t.conds.spent ? 1 : 0,
+  const band = !live ? 0 : sw ? (o.lust >= 5 ? 2 : o.lust >= 2 + swlStep(t) ? 1 : 0) : horny(c,t);
+  const flags = sw ? { band, held: live && (t.conds.grappled || t.conds.restrained) ? 1 : 0, denied: 0, spent: live && n(o.spentUntil) > Date.now() ? 1 : 0,
+    exposed: 0, mounted: 0, defeated: live && o.defeated ? 1 : 0, corr: 0 } : { band, held: live && heldNow(t) ? 1 : 0, denied: live && t.conds.denied ? 1 : 0, spent: live && t.conds.spent ? 1 : 0,
     exposed: live && t.conds.exposed ? 1 : 0, mounted: live && t.conds.mounted ? 1 : 0, defeated: live && t.conds.defeated ? 1 : 0, corr: live ? o.corruption : 0 };
   for(const [k,v] of Object.entries(flags)) b.dataset[k] = String(v);
   b.dataset.maelstrom = e && maelEnabled(c,t) && mOf(t).on ? "1" : "0";
@@ -1558,7 +1559,7 @@ function applyCondFx(){
   const val = k => typeof conds[k] === "number" ? conds[k] : 1;
   // combined filter
   const f = Object.keys(conds).map(k=>CFX_FILTERS[k]?.(val(k))).filter(Boolean);
-  if(e && themeKey()==="velvet" && ovOf(e.track).on && e.track.conds.spent) f.push("saturate(.7) brightness(.96)");
+  if(e && themeKey()==="velvet" && (isSW(e) ? (swlOf(e.track).on && n(e.track.swl.spentUntil) > Date.now()) : (ovOf(e.track).on && e.track.conds.spent))) f.push("saturate(.7) brightness(.96)");
   b.style.setProperty("--cfilter", f.length ? f.join(" ") : "none");
   // one movement at a time, by priority
   for(const [,cls] of CFX_MOVES) b.classList.remove(cls);
@@ -2937,7 +2938,7 @@ function swStrip(c,t){
         <div class="bar"><i style="width:${hpPct}%;background:${hpPct>50?"var(--good)":hpPct>25?"var(--accent)":"var(--hp)"}"></i><i style="width:${tmpPct}%;background:var(--temp)"></i></div>
       </button>
       <div class="chip"><small>AC</small><b>${swAC(c,t)}</b></div>
-      ${swlOf(t).on?`<button class="chip" data-a="tab" data-v="lust"><small>${esc(NM("lust","Lust"))}</small><b style="color:var(--lust)">${t.swl.lust}<span class="muted" style="font-size:12px;font-weight:500">/6</span></b></button>`:""}
+      ${swlOf(t).on?`<button class="chip" data-a="tab" data-v="lust"><small>${esc(NM("lust","Lust"))}</small><b style="color:var(--lust)"><span class="lustnum">${t.swl.lust}</span><span class="muted" style="font-size:12px;font-weight:500">/6</span></b></button>`:""}
       ${pts!==null?`<button class="chip" data-a="tab" data-v="spells"><small>${c.sw.cast==="tech"?"Tech":"Force"}</small><b style="color:var(--focus)">${pts}</b></button>`:""}
       <button class="chip" data-a="swinsp"><small>Insp.</small><b style="color:var(--hero)">${t.insp?"★":"☆"}</b></button>
     </div>`;
@@ -3235,7 +3236,6 @@ function swlEffects(t){
   if(L >= 2+k) out.push("Dis. on Wis saves vs teasing / sexual provocation");
   if(L >= Math.min(5,4+k)) out.push("Dis. on attacks and focus-based checks");
   if(L >= 5) out.push("Dis. on all rolls and escape attempts");
-  if(o.defeated) out.unshift("DEFEATED");
   if(swlHas(t,"Battle Lust") && L >= 3) out.push("Battle Lust: +1 to attacks" + (L>=5?", adv. on first attack each turn":""));
   return out;
 }
@@ -3261,7 +3261,7 @@ function swLustTab(c,t){
   const teaseBonus = (swlHas(t,"Tease Master")?2:0);
   return `${swAdvBar()}
   <div class="card"><h3>${esc(NM("lust","Lust"))} <span class="x">6 = orgasm</span></h3>
-    ${o.defeated?`<div class="cr" style="border:1px solid var(--lust);border-radius:10px;padding:8px;margin-bottom:8px"><b style="color:var(--lust)">Defeated</b><span>${(o.orgs||[]).length>=4?"4 orgasms this encounter":"2 orgasms from the same source"}</span><button class="x" data-a="swlundef">Clear</button></div>`:""}
+    ${o.defeated?`<div style="display:flex;align-items:center;gap:10px;border:1px solid var(--lust);border-radius:10px;padding:8px 12px;margin-bottom:8px"><div style="flex:1;min-width:0"><b style="color:var(--lust);display:block">Defeated</b><span class="muted" style="font-size:13px">${(o.orgs||[]).length>=4?"4 orgasms this encounter":"2 orgasms from the same source"}</span></div><button class="btn" style="flex:none;padding:6px 12px" data-a="swlundef">Clear</button></div>`:""}
     <div class="flex" style="justify-content:center;gap:6px;margin:6px 0 10px">${[0,1,2,3,4,5,6].map(i=>`<button class="pill ${o.lust>=i&&i?"on":""}" style="min-width:40px;${o.lust===i?"outline:2px solid var(--lust)":""}" data-a="swlset" data-v="${i}">${i}</button>`).join("")}</div>
     <div class="grid2"><button class="btn primary" data-a="swlgain" data-v="1">+1 Lust</button><button class="btn" data-a="swlgain" data-v="2">+2 (intense)</button></div>
     <div class="grid2" style="margin-top:8px"><button class="btn" data-a="swlcalm">Calm down (short rest −${swlHas(t,"Quick Recovery")?2:1})</button><button class="btn" data-a="swlenc">New encounter</button></div>
@@ -3650,6 +3650,7 @@ Object.assign(A, {
     o.orgs.push(src); const cnt = o.orgs.length, same = src==="Unknown" ? 0 : o.orgs.filter(x=>x.toLowerCase()===src.toLowerCase()).length;
     o.lust = Math.min(5, 1 + cnt);
     const def = cnt >= 4 || same >= 2; if(def) o.defeated = true;
+    o.spentUntil = Date.now() + 60000; fxBurst = true; setTimeout(()=>{ if(cur()?.track?.swl === o){ cfxKey = ""; render(); } }, 60500);
     markDirty(); closeModal(); render();
     toast(def ? "Defeated" : "Orgasm #" + cnt, def ? "✕" : String(o.lust), def ? (cnt>=4 ? "4 orgasms this encounter" : "2 from " + src) : "Lust reset to " + o.lust + (src!=="Unknown" ? " · " + src : "")); },
   swlundef(){ swlOf(cur().track).defeated = false; markDirty(); render(); },

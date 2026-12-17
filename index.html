@@ -2055,7 +2055,7 @@ function renderGear(c,t){
 }
 
 function renderMore(c,t){
-  return `
+  return `<button class="btn" style="width:100%;margin-bottom:10px" data-a="exportpng">🖼 Export sheet as PNG</button>
   <div class="card">
     <h3>Dice roller</h3>
     <div class="flex"><input id="rollin" class="rollin" placeholder="e.g. 2d6+4 or d20+7" autocomplete="off"><button class="btn primary" data-a="croll">Roll</button></div>
@@ -2575,6 +2575,7 @@ const A = {
       ${isSW(cur())?`<button class="btn" data-a="swedit">✎ Edit ${esc(charName(cur()))}</button>`:""}
       <button class="btn" data-a="demo">👋 Add the demo character</button>
       ${c && !isSW(cur())?`<button class="btn" data-a="ovtoggle">🔥 Table overlay rules for ${esc(charName(cur()))}: <b>${ovOf(cur().track).on?"On":"Off"}</b></button>`:""}
+      ${c?`<button class="btn" data-a="exportpng">🖼 Export ${esc(charName(cur()))} as PNG</button>`:""}
       <button class="btn" data-a="backup">💾 Back up all characters</button>
       <button class="btn" data-a="restore">♻ Restore a backup</button>
       ${c?`${isSW(cur())?"":`<button class="btn" data-a="resetchar">↺ Reset ${esc(charName(cur()))} to the Foundry export</button>`}
@@ -2727,6 +2728,49 @@ function swWProf(c,w){
 function swMW(c){ c.mw ||= []; return c.mw; }
 function swModOf(c,w){ return swArms(c) ? swMW(c).find((m,i)=>m.id===w.id && (i===0 || c.level>=9)) : null; }
 function swModCount(c){ if(!swArms(c)) return 0; return swMW(c).slice(0, c.level>=9 ? 2 : 1).reduce((a,m)=>a + (m.id ? (m.mods||[]).length + (m.custom||[]).length : 0), 0); }
+/* Tech powers you can pick from a list (summaries in our own words; check sw5e.com for the full text) */
+const SW_SHOT = "Cast as part of a ranged weapon attack against one creature in your weapon's range (the power fails without it).";
+const SW_POWER_CAT = [
+  {key:"stormingshot", name:"Storming Shot", level:0, time:"1 action", range:"Weapon", dur:"1 round", shot:true, xtype:"lightning",
+    rider:"Shocked until the end of your next turn: no reactions, and only an action OR a bonus action on its turn. If another shocked creature is within 30 ft, lightning arcs between them: 1d6 lightning to both.", arc:true,
+    desc:SW_SHOT+" On a hit the target is shocked until the end of your next turn. If another shocked creature is within 30 ft, an arc deals 1d6 lightning to both. From 5th level the attack and the arc each deal +1d6 lightning (more at 11th and 17th)."},
+  {key:"combustiveshot", name:"Combustive Shot", level:0, time:"1 action", range:"Weapon", dur:"1 round", shot:true, xtype:"fire",
+    rider:"Ignited: takes fire damage at the end of each of its turns until it, or someone within 5 ft, uses an action to put the flames out.", ignite:true,
+    desc:SW_SHOT+" On a hit the target is ignited, taking fire damage equal to your Int modifier at the end of each of its turns (1d4 + Int from 5th level) until put out. From 5th level the attack deals +1d6 fire (more at 11th and 17th)."},
+  {key:"targetingshot", name:"Targeting Shot", level:0, time:"1 action", range:"Weapon", dur:"1 round", shot:true, xtype:"",
+    rider:"Marked: your next attack against it before the end of your next turn can't have disadvantage.",
+    desc:SW_SHOT+" On a hit your next attack against the target before the end of your next turn can't have disadvantage. From 5th level the attack deals +1d6 (weapon's type)."},
+  {key:"rimeshot", name:"Rime Shot", level:0, time:"1 action", range:"Weapon", dur:"1 round", shot:true, xtype:"cold",
+    rider:"1 slowed level (−15 ft speed) until the end of its turn.",
+    desc:SW_SHOT+" On a hit the target gains 1 slowed level until the end of its turn. From 5th level the attack deals +1d6 cold."},
+  {key:"sonicshot", name:"Sonic Shot", level:0, time:"1 action", range:"Weapon", dur:"1 round", shot:true, xtype:"sonic",
+    rider:"If it willingly moves before your next turn: it takes sonic damage (your Int mod; 1d6 + Int from 5th) and is deafened.",
+    desc:SW_SHOT+" On a hit, if the target willingly moves before your next turn it takes sonic damage and is deafened. From 5th level the attack deals +1d6 sonic."},
+  {key:"wardingshot", name:"Warding Shot", level:0, time:"1 action", range:"Weapon", dur:"1 round", shot:true, xtype:"", noExtra:true,
+    rider:"The first damage it deals before the start of your next turn is reduced by 1d6 (2d6 at 5th, 3d6 at 11th, 4d6 at 17th).",
+    desc:SW_SHOT+" On a hit the first damage the target deals before your next turn is reduced by 1d6 (more at higher levels)."},
+  {key:"vortexshot", name:"Vortex Shot", level:0, time:"1 action", range:"Weapon", dur:"Instant", shot:true, xtype:"",
+    rider:"Each Large or smaller creature within 10 ft of it makes a Strength save or is pulled next to it.",
+    desc:SW_SHOT+" On a hit nearby creatures must make a Strength save or be pulled next to the target. From 5th level the attack deals +1d6 (weapon's type)."},
+  {key:"minorhologram", name:"Minor Hologram", level:0, time:"1 action", range:"10 feet", dur:"Up to 1 hour",
+    desc:"A small tech trick: sparks, a puff of air or faint music; light or snuff out a light; clean or soil a small object; chill, warm or flavor a small amount of material; put a mark or symbol on a surface for an hour; or a hand-sized trinket or illusion until your next turn. Up to three lasting effects at once."},
+  {key:"onoff", name:"On/Off", level:0, time:"1 action", range:"60 feet", dur:"Instant",
+    desc:"Switch an electronic device in range on or off, if nobody is holding it and it has a simple outside switch. Devices that need a software shutdown aren't affected."},
+  {key:"productionvalues", name:"Production Values", level:0, time:"1 action", range:"30 feet", dur:"1 minute",
+    desc:"(Expanded Content) A minor show: a booming voice, flickering or recolored lights, harmless tremors, a sound, a door slamming, changed eyes, or a visual illusion up to a 5-ft cube. Investigation vs your tech save DC reveals it."},
+  {key:"targetlock", name:"Target Lock", level:1, time:"1 bonus action", range:"90 feet", dur:"Up to 1 hour", conc:true, lock:true,
+    desc:"Mark a creature you can see. While it lasts you deal +1d6 damage whenever you hit it with a weapon, it gets no benefit from cover against you, and you can see it if it's invisible. If it drops to 0 HP, use a bonus action on a later turn to mark a new target. Overcharge: 8 hours at 3rd–4th level, 24 hours at 5th+."},
+  {key:"energyshield", name:"Energy Shield", level:1, time:"1 reaction (when hit)", range:"Self", dur:"1 round", shield:true,
+    desc:"When you're hit by an attack: +5 AC until the start of your next turn, including against the triggering attack."},
+  {key:"tracerbolt", name:"Tracer Bolt", level:1, time:"1 action", range:"120 feet", dur:"1 round", atk:true, dmg:"4d6", up:"1d6", dtype:"energy",
+    desc:"Ranged tech attack: 4d6 energy damage on a hit, and the next attack roll against the target before the end of your next turn has advantage. +1d6 per level above 1st."},
+  {key:"spottheweakness", name:"Spot the Weakness", level:1, time:"1 action", range:"30 feet", dur:"Up to 1 minute", conc:true,
+    desc:"Up to three creatures make Dexterity saves. On a failure, the first time each turn one makes an attack roll or save, it subtracts a d4. Overcharge: more targets and bigger dice."}
+];
+const SW_PCAT = Object.fromEntries(SW_POWER_CAT.map(x=>[x.key,x]));
+function swShotDice(L){ return L>=17 ? 3 : L>=11 ? 2 : L>=5 ? 1 : 0; }
+function swLockOn(t){ return !!(t.conc && t.concKey === "targetlock"); }
+function swCatPower(key){ const x = SW_PCAT[key]; return x ? { id:"p"+Math.random().toString(36).slice(2,9), key, name:x.name, level:x.level, time:x.time, range:x.range, dur:x.dur, conc:!!x.conc, desc:x.desc, dmg:x.dmg||"" } : null; }
 const SW_TABS = [["play","❤","Play"],["stats","◈","Stats"],["attacks","⚔","Actions"],["spells","✦","Powers"],["features","❖","Features"],["gear","⛁","Gear"],["more","☰","More"]];
 
 function isSW(e){ return !!(e && e.char && e.char.system === "sw5e"); }
@@ -2820,7 +2864,7 @@ function swUses(c){
   for(const f of c.featList) if(n(f.max) > 0) out.push({id:f.id, name:f.name, max:n(f.max), reset:f.reset||"long"});
   return out;
 }
-function swAC(c,t){ return c.sw.ac + (t.infuse && t.infuse.kind==="armor" ? 1 : 0); }
+function swAC(c,t){ return c.sw.ac + (t.infuse && t.infuse.kind==="armor" ? 1 : 0) + (t.eshield ? 5 : 0); }
 function swWpn(c,t,w){
   const m = c.sw.mod, ab = w.abil==="fin" ? Math.max(m.str,m.dex) : n(m[w.abil]);
   const inf = t.infuse && t.infuse.kind==="weapon" && t.infuse.id===w.id ? 1 : 0;
@@ -2829,7 +2873,8 @@ function swWpn(c,t,w){
   const mDmg = mods.has("amplifying") && L>=5 ? swScale(L) : 0;
   const hit = ab + (prof ? c.sw.pb : 0) + n(w.bonus) + inf + mHit;
   const flat = ab + n(w.bonus) + inf + mDmg;
-  const dmg = String(w.dmg||"1").trim() + (flat ? (flat>0?" + ":" − ") + Math.abs(flat) : "");
+  const lock = swLockOn(t) ? " + 1d6" : "";
+  const dmg = String(w.dmg||"1").trim() + lock + (flat ? (flat>0?" + ":" − ") + Math.abs(flat) : "");
   return { hit, dmg, inf, prof, profWhy, mw, mods, mHit, mDmg,
     strike: mw ? (L>=17 ? 3 : L>=11 ? 2 : L>=6 ? 1 : 0) : 0,
     booming: mods.has("booming") && L>=5, jagged: mods.has("jagged"),
@@ -2952,6 +2997,16 @@ function swStats(c,t){
 function swActions(c,t){
   let h = swAdvBar();
   const potLeft = swIsEng(c) ? c.sw.potentMax - n(t.uses.potent) : 0;
+  const shots = c.powers.filter(p=>SW_PCAT[p.key]?.shot);
+  const lockP = c.powers.find(p=>p.key==="targetlock"), shieldP = c.powers.find(p=>p.key==="energyshield"), boltP = c.powers.find(p=>p.key==="tracerbolt");
+  const ptsLeft = n(c.sw.pts) - n(t.ptsUsed);
+  if(lockP || shieldP || boltP){
+    h += `<div class="card" style="margin-top:10px"><h3>Tech powers <span class="x">${ptsLeft} points left</span></h3>`;
+    if(lockP) h += `<div class="res"><div class="lbl">Target Lock${swLockOn(t)?" ◉":""}<small>${swLockOn(t)?"Active — +1d6 already added to your weapon damage; ignore cover":"Bonus action · 2 points · +1d6 weapon damage vs the mark"}</small></div>${swLockOn(t)?`<button class="pill" data-a="swconcend">End</button>`:`<button class="pill on" data-a="swcast" data-id="${esc(lockP.id)}" ${ptsLeft<2?"disabled style='opacity:.45'":""}>Lock on</button>`}</div>`;
+    if(shieldP) h += `<div class="res"><div class="lbl">Energy Shield${t.eshield?" ◉":""}<small>${t.eshield?"+5 AC is on (shown in your AC) until the start of your next turn":"Reaction when hit · 2 points · +5 AC, can turn the hit into a miss"}</small></div>${t.eshield?`<button class="pill" data-a="swshieldoff">Turn starts</button>`:`<button class="pill on" data-a="swcast" data-id="${esc(shieldP.id)}" ${ptsLeft<2?"disabled style='opacity:.45'":""}>Shield!</button>`}</div>`;
+    if(boltP) h += `<div class="res"><div class="lbl">Tracer Bolt<small>Action · 2+ points · tech attack ${sgn(c.sw.atk)}, 4d6 energy, next attack on it has advantage</small></div><button class="pill on" data-a="swcast" data-id="${esc(boltP.id)}" ${ptsLeft<2?"disabled style='opacity:.45'":""}>Fire</button></div>`;
+    h += `</div>`;
+  }
   h += c.weapons.map(w=>{
     const r = swWpn(c,t,w);
     const tags = [r.mw ? "modified" : "", swKind(w)==="other" ? "" : (w.cat||"simple") + " " + (swKind(w)==="vibro" ? "vibroweapon" : "blaster"), w.dtype, w.props].filter(Boolean);
@@ -2975,6 +3030,7 @@ function swActions(c,t){
         <button class="btn red" data-a="swdmg" data-id="${esc(w.id)}" data-crit="1"><b>${esc(swCrit(r.dmg) + (r.jagged ? " + 1d8" : ""))}</b><br><small class="tagline">Critical</small></button>
       </div>
       ${extras.length?`<div class="grid${extras.length>=3?"3":extras.length===2?"2":"2"}" style="margin-top:8px">${extras.join("")}</div>`:""}
+      ${swKind(w)==="blaster" && shots.length?`<div class="rankhead" style="margin-top:10px"><b style="font-size:13px">Tech shots</b><span class="tagline">at-will · replaces this attack</span></div><div class="flex wrap">${shots.map(p=>`<button class="pill" data-a="swshot" data-w="${esc(w.id)}" data-id="${esc(p.id)}">${esc(NM("pw:"+p.id, p.name))}</button>`).join("")}</div>`:""}
       ${alt.map(([nm,hit,dmg,note])=>`<div class="res" style="margin-top:4px"><div class="lbl">${nm}<small>${note}</small></div><div class="flex"><button class="pill" data-a="roll5" data-l="${esc(w.name)}: ${nm}" data-m="${hit}" data-atk="1">${sgn(hit)}</button><button class="pill" data-a="swxdmg" data-f="${esc(dmg)}" data-l="${esc(w.name)}: ${nm}">${esc(dmg)}</button></div></div>`).join("")}
       <div class="flex" style="justify-content:flex-end;margin-top:6px"><button class="pill" data-a="swwpn" data-id="${esc(w.id)}">Edit</button></div>
     </div>`;
@@ -3076,6 +3132,7 @@ function swGear(c,t){
 function swMore(c,t){
   return `<div class="card"><h3>Character</h3>
     <div class="grid2"><button class="btn" data-a="swedit">✎ Edit character</button><button class="btn" data-a="swedit" data-v="level">⬆ Level up</button></div>
+    <button class="btn" style="width:100%;margin-top:8px" data-a="exportpng">🖼 Export sheet as PNG</button>
     <p class="faint" style="font-size:12px;margin:8px 0 0">Changes keep your HP, uses, items and notes.</p></div>
   <div class="card">
     <h3>Dice roller</h3>
@@ -3283,7 +3340,11 @@ function swSave(){
   toast(isNew ? "Character created" : "Saved", "✦", esc(charName(S.chars[id])));
 }
 function swPowerModal(p){
-  showModal(`<h2>${p?"Edit power":"Add power"}</h2>
+  const D = swTarget(), have = new Set((D.powers||[]).map(x=>x.key).filter(Boolean));
+  const pick = p ? "" : `<div class="rankhead" style="margin-top:0"><b style="font-size:13px">Pick from the list</b><span class="tagline">filled in &amp; automated</span></div>
+    ${[0,1].map(L=>`<p class="tagline" style="margin:6px 2px 4px">${L?"Level 1":"At-will"}</p><div class="flex wrap">${SW_POWER_CAT.filter(x=>x.level===L).map(x=>`<button class="pill ${have.has(x.key)?"on":""}" data-a="swpowpick" data-k="${x.key}" ${have.has(x.key)?"disabled":""}>${have.has(x.key)?"✓ ":"+ "}${esc(x.name)}</button>`).join("")}</div>`).join("")}
+    <div class="rankhead" style="margin-top:14px"><b style="font-size:13px">Or type one in</b></div>`;
+  showModal(`<h2>${p?"Edit power":"Add power"}</h2>${pick}
     <input id="pw-name" class="rollin" style="width:100%" placeholder="Power name" value="${esc(p?.name||"")}" maxlength="60">
     <div class="grid2" style="margin-top:8px">
       <label class="muted" style="font-size:12px">Level (0 = at-will)<input id="pw-level" class="rollin" inputmode="numeric" value="${n(p?.level)}" style="width:100%;margin-top:4px"></label>
@@ -3310,6 +3371,7 @@ function swApplyPatch(P){
   for(const w of (P.weapons||[])){ const i = c.weapons.findIndex(x=>x.name.toLowerCase()===w.name.toLowerCase()); const body = { bonus:0, profMode:"auto", ...w, id: i>=0 ? c.weapons[i].id : "w"+Math.random().toString(36).slice(2,9) }; if(i>=0) c.weapons[i] = body; else c.weapons.push(body); }
   t.customItems ||= [];
   for(const [name,type,qty,desc] of (P.items||[])){ const ex = t.customItems.find(x=>x.name.toLowerCase()===name.toLowerCase()); if(ex){ t.qty[ex.id] = n(qty,1); continue; } const id = "c"+Math.random().toString(36).slice(2,9); t.customItems.push({id, name, type, desc:desc||""}); t.qty[id] = n(qty,1); }
+  for(const k of (P.powerKeys||[])){ if(!c.powers.some(x=>x.key===k)){ const np = swCatPower(k); if(np) c.powers.push(np); } }
   if(P.credits !== undefined) t.credits = n(P.credits);
   if(P.note) t.notes = (t.notes ? t.notes + "\n\n" : "") + P.note;
   swDerive(c); const grew = Math.max(0, c.sw.hpMax - n(oldMax, c.sw.hpMax)); t.hp = Math.max(0, Math.min(c.sw.hpMax, t.hp + grew));
@@ -3458,7 +3520,7 @@ Object.assign(A, {
     const res = swRoll("Concentration (Con save)" + (ds.dc ? " DC " + ds.dc : ""), c.sw.saves.con);
     if(ds.dc && res.tot < n(ds.dc)){ const was = t.conc; t.conc = ""; markDirty(); render(); setTimeout(()=>toast("Concentration lost", "✕", esc(was)), 900); }
   },
-  swconcend(){ cur().track.conc = ""; markDirty(); render(); },
+  swconcend(){ const t = cur().track; t.conc = ""; t.concKey = ""; markDirty(); render(); },
   swds(ds){ const t = cur().track, i = n(ds.i); t.ds[ds.k] = (t.ds[ds.k] === i+1) ? i : i+1; markDirty(); render(); },
   swdeath(){
     const t = cur().track; const r = d(20); let out;
@@ -3508,7 +3570,7 @@ Object.assign(A, {
   },
   swdolong(){
     const {char:c, track:t} = cur();
-    t.hp = c.hp.max; t.temp = 0; t.ds = {s:0,f:0}; t.ptsUsed = 0; t.high = {}; t.conc = "";
+    t.hp = c.hp.max; t.temp = 0; t.ds = {s:0,f:0}; t.ptsUsed = 0; t.high = {}; t.conc = ""; t.concKey = ""; t.eshield = false;
     t.hdUsed = Math.max(0, n(t.hdUsed) - Math.max(1, Math.floor(c.level/2)));
     swLongRestUses(c, t, false);
     if(typeof t.conds.exhaustion === "number"){ t.conds.exhaustion -= 1; if(t.conds.exhaustion <= 0) delete t.conds.exhaustion; }
@@ -3575,12 +3637,52 @@ Object.assign(A, {
         return `<button class="btn" style="width:100%;margin-bottom:8px;text-align:left${ok?"":";opacity:.45"}" data-a="swcastat" data-id="${esc(p.id)}" data-l="${x}" ${ok?"":"disabled"}><b>Level ${x}</b> · ${cost} points${x>=6?" · once per long rest":""}${high?" (used)":""}</button>`; }).join("")}
       <button class="btn" style="width:100%" data-a="close">Cancel</button>`);
   },
+  swpowpick(ds){
+    const D = swTarget(); const np = swCatPower(ds.k); if(!np) return; D.powers ||= [];
+    if(D.powers.some(x=>x.key===ds.k)) return; D.powers.push(np);
+    if(wz){ closeModal(); wzRender(); } else { markDirty(); closeModal(); render(); }
+    toast("Power added", "✦", esc(np.name));
+  },
+  swshieldoff(){ cur().track.eshield = false; markDirty(); render(); },
+  swshot(ds){
+    const {char:c, track:t} = cur(); const w = c.weapons.find(x=>x.id===ds.w), p = c.powers.find(x=>x.id===ds.id); if(!w || !p) return;
+    const x = SW_PCAT[p.key] || {}, r = swWpn(c,t,w), nm = NM("pw:"+p.id, p.name);
+    const res = swRoll(`${nm} (${NM("wpn:"+w.id, w.name)})`, r.hit, {attack:true, forceDis: r.strOK ? "" : "Str " + r.strReq + " needed"});
+    const nd = x.noExtra ? 0 : swShotDice(c.level), xt = x.xtype || w.dtype || "";
+    const extra = nd ? ` + ${nd}d6${xt?" ["+xt+"]":""}` : "";
+    const potLeft = swIsEng(c) ? c.sw.potentMax - n(t.uses.potent) : 0;
+    postEvent(`⚡ ${nm}`, `Rolled **${res.tot}** to hit with ${NM("wpn:"+w.id, w.name)}`, 0x7fb2ff);
+    setTimeout(()=>showModal(`<h2>${esc(nm)}</h2>
+      <p class="muted" style="font-size:14px;margin-top:0">Attack total <b style="color:var(--text)">${res.tot}</b>${res.crit?" — <b style='color:var(--good)'>critical!</b>":""}. Did it hit?</p>
+      <div class="card" style="padding:10px 12px;background:var(--panel2);margin:0 0 10px"><b style="font-size:13px">On a hit</b><p class="muted" style="font-size:13px;margin:4px 0 0">${esc(x.rider||p.desc||"")}</p></div>
+      <div class="grid2"><button class="btn red" data-a="swshotdmg" data-w="${esc(w.id)}" data-id="${esc(p.id)}">Hit: ${esc(r.dmg + extra)}</button><button class="btn red" data-a="swshotdmg" data-w="${esc(w.id)}" data-id="${esc(p.id)}" data-crit="1">Crit: ${esc(swCrit(r.dmg + extra))}</button></div>
+      ${x.arc?`<button class="btn small" style="width:100%;margin-top:8px" data-a="swxdmg" data-f="${1+nd}d6" data-l="Storming Shot arc (lightning, both creatures)">Arc to another shocked creature: ${1+nd}d6</button>`:""}
+      ${x.ignite?`<button class="btn small" style="width:100%;margin-top:8px" data-a="swxdmg" data-f="${c.level>=5?`${Math.ceil((c.level+1)/6)}d4 + ${c.sw.mod.int}`:c.sw.mod.int}" data-l="Ignited (end of its turn, fire)">Ignited tick at end of its turn: ${c.level>=5?`${Math.ceil((c.level+1)/6)}d4 + ${c.sw.mod.int}`:c.sw.mod.int} fire</button>`:""}
+      <div class="grid2" style="margin-top:8px">${r.mw?`<button class="btn small" data-a="swclose" ${potLeft?"":"disabled style='opacity:.45'"}>Close Call +d${c.sw.potentDie}</button>`:`<span></span>`}<button class="btn small" data-a="close">Missed</button></div>`), 450);
+  },
+  swshotdmg(ds){
+    const {char:c, track:t} = cur(); const w = c.weapons.find(x=>x.id===ds.w), p = c.powers.find(x=>x.id===ds.id); if(!w || !p) return;
+    const x = SW_PCAT[p.key] || {}, r = swWpn(c,t,w), nd = x.noExtra ? 0 : swShotDice(c.level);
+    let f = r.dmg + (nd ? ` + ${nd}d6` : ""); if(ds.crit) f = swCrit(f) + (r.jagged ? " + 1d8" : "");
+    closeModal(); rollDamage(`${NM("pw:"+p.id, p.name)} — ${ds.crit?"critical":"damage"}${x.xtype&&nd?` (incl. ${nd}d6 ${x.xtype})`:""}`, f, false);
+    setTimeout(()=>toast(NM("pw:"+p.id, p.name), "⚡", esc(x.rider||"")), 2700);
+  },
+  swboltatk(ds){
+    const {char:c} = cur(); const L = Math.max(1, n(ds.l)); closeModal();
+    const res = swRoll("Tracer Bolt (tech attack)", c.sw.atk, {attack:true});
+    const nd = 4 + (L-1);
+    setTimeout(()=>showModal(`<h2>Tracer Bolt</h2><p class="muted" style="font-size:14px;margin-top:0">Tech attack <b style="color:var(--text)">${res.tot}</b>${res.crit?" — critical!":""}. On a hit the next attack against it has advantage.</p>
+      <div class="grid2"><button class="btn red" data-a="swxdmg" data-f="${nd}d6" data-l="Tracer Bolt (energy)">Hit: ${nd}d6</button><button class="btn red" data-a="swxdmg" data-f="${nd*2}d6" data-l="Tracer Bolt — critical (energy)">Crit: ${nd*2}d6</button></div>
+      <button class="btn small" style="width:100%;margin-top:8px" data-a="close">Missed</button>`), 450);
+  },
   swcastat(ds){
     const {char:c, track:t} = cur(); const p = c.powers.find(x=>x.id===ds.id); if(!p) return;
     const L = n(ds.l), cost = L ? L+1 : 0, left = n(c.sw.pts) - n(t.ptsUsed), nm = NM("pw:"+p.id, p.name);
     if(cost > left) return toast(nm, "✕", "Not enough points");
     t.ptsUsed = n(t.ptsUsed) + cost; if(L >= 6) t.high[L] = true;
-    if(p.conc) t.conc = nm + (L ? ` (level ${L})` : "");
+    if(p.conc){ t.conc = nm + (L ? ` (level ${L})` : ""); t.concKey = p.key || ""; }
+    if(p.key === "energyshield") t.eshield = true;
+    if(p.key === "tracerbolt") setTimeout(()=>A.swboltatk({l:L}), 50);
     evCtx = { skip:true }; markDirty(); closeModal(); render();
     toast("Cast", "✦", `${esc(nm)}${cost?` · −${cost} points`:""}`);
     pushLog("Cast " + nm, cost ? "−" + cost : "✦", L ? `Level ${L} · ${n(c.sw.pts)-n(t.ptsUsed)} points left` : "At-will", "other");
@@ -3617,8 +3719,199 @@ Object.assign(A, {
     markDirty(); closeModal(); render();
   }
 });
-for(const a of ["wzhumanasi","wzasimode","wzkit","swmwpick","swmwset","swmods","swmodsave","swnew","swedit","wzcancel","wzquit","wznext","wzback","wzgo","wzdone","wzstep","wzsave","wzmethod","wzskill","wzarmor","wzwpn","wzwpndel","wzcast","wzpowdel","wzhp","swadv","swinsp","swpow","swpowsave","swpowdel","swfeat","swfeatsave","swfeatdel","swwpn","swwpnsave","swwpndel","swcred","swcredsave","swconcend","swinfuse","swinfset"]) HD_SAFE.add(a);
-for(const a of ["swbipod","swxdmg","swclose","swdefiant","roll5","swatk","swdmg","swcast","swcastat","swpdmg","swhd","swpotent","swdeath"]) HD_BODY.add(a);
+for(const a of ["swpowpick","swshieldoff","wzhumanasi","wzasimode","wzkit","swmwpick","swmwset","swmods","swmodsave","swnew","swedit","wzcancel","wzquit","wznext","wzback","wzgo","wzdone","wzstep","wzsave","wzmethod","wzskill","wzarmor","wzwpn","wzwpndel","wzcast","wzpowdel","wzhp","swadv","swinsp","swpow","swpowsave","swpowdel","swfeat","swfeatsave","swfeatdel","swwpn","swwpnsave","swwpndel","swcred","swcredsave","swconcend","swinfuse","swinfset"]) HD_SAFE.add(a);
+for(const a of ["swshot","swshotdmg","swboltatk","swbipod","swxdmg","swclose","swdefiant","roll5","swatk","swdmg","swcast","swcastat","swpdmg","swhd","swpotent","swdeath"]) HD_BODY.add(a);
+
+/* ============ export the sheet as PNG cards (for a character channel) ============ */
+function exCss(v, d){ return getComputedStyle(document.body).getPropertyValue(v).trim() || d; }
+function exModel(e){
+  const c = e.char, name = charName(e);
+  const t = { ...e.track, eshield:false, conc:"", concKey:"" };   // the sheet shows base numbers, not this turn's effects
+  if(isSW(e)){
+    swDerive(c); const d = c.sw;
+    const subtitle = [c.species, c.class, c.archetype].filter(Boolean).join(" · ") + ` · Level ${c.level}`;
+    const saves = SW_AB.map(k=>[SW_ABN[k], sgn(d.saves[k]), (c.saveProfs||[]).includes(k)]);
+    const skills = SW_SKILLS.map(([k,l])=>[l, sgn(d.skills[k]), swSkP(c,k)]);
+    const sheet1 = { name, subtitle, line: [c.background && "Background: " + c.background, c.languages && "Languages: " + c.languages].filter(Boolean).join("   ·   "),
+      stats: [["HP", c.hp.max], ["AC", swAC(c,t)], ["Init", sgn(d.init)], ["Speed", c.speed], ["Prof", "+"+d.pb], ["Passive", d.passive]],
+      abilities: SW_AB.map(k=>[k.toUpperCase(), sgn(d.mod[k]), swScore(c,k)]),
+      blocks: [ {title:"Saving throws", rows: saves.map(([a,b,p])=>[(p?"● ":"")+a, b, "", p]), cols:2},
+                {title:"Skills", rows: skills.map(([a,b,p])=>[(p===2?"●● ":p?"● ":"")+a, b, "", !!p]), cols:2} ] };
+    const wpns = c.weapons.map(w=>{ const r = swWpn(c,t,w); return [w.name + (r.mw?"  ◆ modified":""), `${sgn(r.hit)} · ${r.dmg} ${w.dtype||""}`, [w.props, r.mw && [...r.mods].map(k=>ARMS_MOD[k]?.[1]).filter(Boolean).join(", ")].filter(Boolean).join(" · ")]; });
+    const pw = [...c.powers].sort((a,b)=>n(a.level)-n(b.level)||a.name.localeCompare(b.name)).map(p=>[`${p.name}`, n(p.level)?`Level ${p.level}`:"At-will", (SW_PCAT[p.key]?.rider || p.desc || "")]);
+    const feats = [];
+    if(swIsEng(c)) for(const [lv,nm] of ENG_FEATS) if(lv<=c.level && nm!=="Discipline feature" && nm!=="Ability Score Improvement") feats.push(nm==="Engineering Discipline" && c.archetype ? c.archetype : nm);
+    if(swArms(c)) for(const [lv,nm] of ARMS_FEATS) if(lv<=c.level) feats.push(nm);
+    for(const tr of (SW_SPECIES[c.speciesKey]?.traits||[])) feats.push(tr[0]);
+    for(const f of c.featList) feats.push(f.name);
+    const sheet2 = { name, subtitle: "Combat & tech",
+      stats: d.cast!=="none" ? [["Tech DC", d.dc], ["Tech atk", sgn(d.atk)], ["Points", d.pts], ["Max lvl", d.maxPL], ...(swIsEng(c)?[["Potent", "d"+d.potentDie+"×"+d.potentMax]]:[]), ["Hit die", c.level+"d"+d.hd]] : [["Hit die", c.level+"d"+d.hd]],
+      blocks: [ {title:"Weapons", rows: wpns.length ? wpns : [["—","",""]]},
+                ...(pw.length ? [{title:"Tech powers", rows: pw}] : []),
+                {title:"Features", tags: feats},
+                ...(c.armor?.name ? [{title:"Armor", rows: [[c.armor.name, "AC " + swAC(c,t), (SW_ARMOR[c.armor.kind]||SW_ARMOR.none)[0]]]}] : []) ] };
+    return [sheet1, sheet2];
+  }
+  // Pathfinder 2e (from the Foundry export)
+  const RK = ["U","T","E","M","L"];
+  const sv = c.saves || {};
+  const sheet1 = { name, subtitle: [c.ancestry, c.heritage, c.class].filter(Boolean).join(" · ") + ` · Level ${n(c.level,1)}`, line: c.background ? "Background: " + c.background : "",
+    stats: [["HP", c.hp.max], ["AC", c.ac], ["Perception", sgn(c.perception?.mod)], ["Speed", c.speed || "—"], ...(c.classDC?[["Class DC", c.classDC]]:[]), ["Hero", (c.hero?.max||3)]],
+    abilities: ["str","dex","con","int","wis","cha"].map(k=>[k.toUpperCase(), sgn(c.abilities?.[k]), ""]),
+    blocks: [ {title:"Saves", rows: ["fortitude","reflex","will"].filter(k=>sv[k]).map(k=>[cap(k), sgn(sv[k].mod), RK[n(sv[k].rank)]||"", n(sv[k].rank)>0]), cols:3},
+              {title:"Skills", rows: c.skills.map(s=>[s.label, sgn(s.mod), RK[n(s.rank)]||"", n(s.rank)>0]), cols:2} ] };
+  const strikes = c.strikes.map(s=>[s.name, (s.mods||[]).map(sgn).join(" / "), [s.damage, (s.traits||[]).join(", ")].filter(Boolean).join(" · ")]);
+  const spells = [];
+  for(const en of c.spellcasting) for(const r of en.ranks) spells.push([r.rank ? "Rank " + r.rank : "Cantrips", [...new Set(r.spells.map(s=>s.name))].join(", "), en.name]);
+  const sheet2 = { name, subtitle: "Combat & spells",
+    stats: [...(c.spellcasting[0] ? [["Spell DC", c.spellcasting[0].dc], ["Spell atk", sgn(c.spellcasting[0].attack)]] : []), ...(c.focus?.max ? [["Focus", c.focus.max]] : [])],
+    blocks: [ {title:"Strikes", rows: strikes.length ? strikes : [["—","",""]]},
+              ...(spells.length ? [{title:"Spells", rows: spells}] : []),
+              {title:"Feats & features", tags: c.feats.filter(f=>f.category!=="action").map(f=>f.name)} ] };
+  return [sheet1, sheet2];
+}
+function exLoadImg(src){ return new Promise(res=>{ if(!src) return res(null); const im = new Image(); im.onload = ()=>res(im); im.onerror = ()=>res(null); im.src = src; }); }
+function exRR(g, x, y, w, h, r){ g.beginPath(); g.moveTo(x+r, y); g.arcTo(x+w, y, x+w, y+h, r); g.arcTo(x+w, y+h, x, y+h, r); g.arcTo(x, y+h, x, y, r); g.arcTo(x, y, x+w, y, r); g.closePath(); }
+function exWrap(g, text, maxW){
+  const words = String(text||"").split(/\s+/).filter(Boolean), lines = []; let line = "";
+  for(const w of words){ const tst = line ? line + " " + w : w; if(g.measureText(tst).width > maxW && line){ lines.push(line); line = w; } else line = tst; }
+  if(line) lines.push(line); return lines;
+}
+function exFit(g, text, maxW){ text = String(text); if(g.measureText(text).width <= maxW) return text; while(text.length > 1 && g.measureText(text + "…").width > maxW) text = text.slice(0,-1); return text + "…"; }
+async function exDraw(model, e, idx, total){
+  try{ await document.fonts.ready; }catch(err){}
+  const W = 1080, P = 54, S = 2;
+  const C = { bg: exCss("--bg","#14161c"), panel: exCss("--panel","#1d2029"), panel2: exCss("--panel2","#252935"), line: exCss("--line","#323746"),
+    text: exCss("--text","#ece9e2"), dim: exCss("--dim","#9a9fae"), faint: exCss("--faint","#6b7080"), accent: exCss("--accent","#e0a84f"), onAcc: exCss("--on-accent","#1a1408"),
+    hp: exCss("--hp","#d9544f"), focus: exCss("--focus","#a98be0"), head: exCss("--head","serif"), body: exCss("--body","sans-serif") };
+  const cv = document.createElement("canvas"); cv.width = W*S; cv.height = 3600*S; const g = cv.getContext("2d"); g.scale(S,S);
+  const F = (sz, wt, fam) => `${wt||400} ${sz}px ${fam||C.body}`;
+  g.fillStyle = C.bg; g.fillRect(0,0,W,3600);
+  const glow = g.createRadialGradient(W*0.85, -40, 10, W*0.85, -40, 700); glow.addColorStop(0, C.accent + "44"); glow.addColorStop(1, "transparent"); g.fillStyle = glow; g.fillRect(0,0,W,800);
+  let y = P;
+  // header
+  const pic = await exLoadImg(activePortrait(e));
+  const R = 78; let tx = P;
+  if(idx === 0){
+    g.save(); g.beginPath(); g.arc(P+R, y+R, R, 0, Math.PI*2); g.closePath(); g.fillStyle = C.panel2; g.fill(); g.clip();
+    if(pic) g.drawImage(pic, P, y, R*2, R*2); else { g.fillStyle = C.accent; g.font = F(80, 700, C.head); g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(model.name.charAt(0).toUpperCase(), P+R, y+R+4); }
+    g.restore(); g.lineWidth = 5; g.strokeStyle = C.accent; g.beginPath(); g.arc(P+R, y+R, R, 0, Math.PI*2); g.stroke();
+    tx = P + R*2 + 34;
+  }
+  g.textAlign = "left"; g.textBaseline = "alphabetic";
+  g.fillStyle = C.text; g.font = F(idx===0?62:52, 700, C.head); g.fillText(exFit(g, model.name, W - tx - P), tx, y + (idx===0?72:54));
+  g.fillStyle = C.accent; g.font = F(28, 600); g.fillText(exFit(g, model.subtitle, W - tx - P), tx, y + (idx===0?118:96));
+  if(model.line){ g.fillStyle = C.dim; g.font = F(23, 400); g.fillText(exFit(g, model.line, W - tx - P), tx, y + 156); }
+  y += idx===0 ? R*2 + 36 : 128;
+  // stat boxes
+  if(model.stats && model.stats.length){
+    const nB = model.stats.length, gap = 14, bw = (W - 2*P - gap*(nB-1)) / nB, bh = 112;
+    model.stats.forEach(([lab,val],i)=>{
+      const x = P + i*(bw+gap); exRR(g, x, y, bw, bh, 16); g.fillStyle = C.panel; g.fill(); g.strokeStyle = C.line; g.lineWidth = 2; g.stroke();
+      g.textAlign = "center"; g.fillStyle = C.dim; g.font = F(19, 600); g.fillText(String(lab).toUpperCase(), x+bw/2, y+34);
+      g.fillStyle = i===0 && idx===0 ? C.hp : C.text; g.font = F(String(val).length > 5 ? 34 : 44, 700, C.head); g.fillText(exFit(g, String(val), bw-12), x+bw/2, y+88);
+    });
+    y += bh + 22;
+  }
+  // abilities
+  if(model.abilities){
+    const gap = 14, bw = (W - 2*P - gap*5) / 6, bh = 132;
+    model.abilities.forEach(([k,mod,score],i)=>{
+      const x = P + i*(bw+gap); exRR(g, x, y, bw, bh, 16); g.fillStyle = C.panel2; g.fill();
+      g.textAlign = "center"; g.fillStyle = C.accent; g.font = F(21, 700); g.fillText(k, x+bw/2, y+32);
+      g.fillStyle = C.text; g.font = F(50, 700, C.head); g.fillText(mod, x+bw/2, y+88);
+      if(score !== ""){ g.fillStyle = C.dim; g.font = F(22, 500); g.fillText(String(score), x+bw/2, y+120); }
+    });
+    y += bh + 26;
+  }
+  // blocks
+  g.textAlign = "left";
+  for(const b of model.blocks){
+    g.fillStyle = C.accent; g.font = F(26, 700, C.head); g.fillText(b.title.toUpperCase(), P, y + 26);
+    g.fillStyle = C.line; g.fillRect(P, y + 40, W - 2*P, 2);
+    y += 58;
+    if(b.tags){
+      g.font = F(23, 500); let x = P, rowH = 46;
+      for(const tag of b.tags){ const w = Math.min(W - 2*P, g.measureText(tag).width + 30); if(x + w > W - P){ x = P; y += rowH; } exRR(g, x, y, w, 36, 18); g.fillStyle = C.panel2; g.fill(); g.fillStyle = C.text; g.fillText(exFit(g, tag, w-30), x+15, y+26); x += w + 10; }
+      y += rowH + 18; continue;
+    }
+    const cols = b.cols || 1, gap = 26, cw = (W - 2*P - gap*(cols-1)) / cols;
+    if(cols > 1){
+      const per = Math.ceil(b.rows.length / cols), rh = 40;
+      b.rows.forEach(([l, r, sub, on], i)=>{
+        const col = Math.floor(i / per), row = i % per, x = P + col*(cw+gap), yy = y + row*rh;
+        if(row % 2 === 0){ g.fillStyle = C.panel; g.fillRect(x - 8, yy - 4, cw + 16, rh); }
+        g.fillStyle = on ? C.text : C.dim; g.font = F(24, on ? 600 : 400); g.fillText(exFit(g, l, cw - 120), x, yy + 26);
+        g.textAlign = "right"; g.fillStyle = on ? C.accent : C.text; g.font = F(25, 700); g.fillText(r + (sub ? "  " + sub : ""), x + cw, yy + 26); g.textAlign = "left";
+      });
+      y += per * rh + 26; continue;
+    }
+    for(const [l, r, sub] of b.rows){
+      g.font = F(26, 700); const rw = g.measureText(r).width;
+      g.fillStyle = C.text; g.fillText(exFit(g, l, W - 2*P - rw - 30), P, y + 28);
+      g.textAlign = "right"; g.fillStyle = C.accent; g.fillText(r, W - P, y + 28); g.textAlign = "left";
+      y += 38;
+      if(sub){ g.fillStyle = C.dim; g.font = F(21, 400); let ls = exWrap(g, sub, W - 2*P); if(ls.length > 2){ ls = ls.slice(0,2); ls[1] = exFit(g, ls[1] + " …", W - 2*P); } for(const ln of ls){ g.fillText(ln, P, y + 18); y += 28; } }
+      y += 12;
+    }
+    y += 14;
+  }
+  // footer
+  y += 6; g.fillStyle = C.line; g.fillRect(P, y, W - 2*P, 2);
+  g.fillStyle = C.faint; g.font = F(20, 500); g.fillText(`${THEMES[themeKey()].logo}  Pocket Sheet`, P, y + 36);
+  g.textAlign = "right"; g.fillText(`${idx+1} / ${total}`, W - P, y + 36); g.textAlign = "left";
+  const H = Math.max(idx===0 ? 1350 : 900, Math.ceil(y + 60));
+  const out = document.createElement("canvas"); out.width = W*S/2; out.height = H*S/2;
+  const og = out.getContext("2d"); og.imageSmoothingQuality = "high"; og.drawImage(cv, 0, 0, W*S, H*S, 0, 0, out.width, out.height);
+  // fill the bottom if the content was short
+  if(y + 60 < H){ og.fillStyle = C.bg; }
+  return out;
+}
+let exCache = null;
+async function exBuild(){
+  const e = cur(); const models = exModel(e);
+  const canvases = []; for(let i=0;i<models.length;i++) canvases.push(await exDraw(models[i], e, i, models.length));
+  const blobs = await Promise.all(canvases.map(cv=>new Promise(r=>cv.toBlob(r, "image/png"))));
+  const base = slugify(charName(e)) || "character";
+  return blobs.map((b,i)=>({ blob:b, url: URL.createObjectURL(b), name: `${base}-${i===0?"sheet":"combat"}.png` }));
+}
+Object.assign(A, {
+  async exportpng(){
+    const e = cur(); if(!e) return;
+    closeModal(); toast("Export", "🖼", "Drawing your sheet…");
+    if(exCache) exCache.forEach(f=>URL.revokeObjectURL(f.url));
+    try{ exCache = await exBuild(); }catch(err){ return toast("Export", "✕", "Couldn't draw the sheet"); }
+    const canShare = !!(navigator.canShare && navigator.canShare({ files: exCache.map(f=>new File([f.blob], f.name, {type:"image/png"})) }));
+    const hook = !inClaude() && dsc().url;
+    showModal(`<h2>Sheet images</h2><p class="muted" style="font-size:13px;margin-top:0">Two cards in your ${esc(THEMES[themeKey()].name)} theme. Change the theme first if you want another look.</p>
+      <div class="grid2">${exCache.map(f=>`<a href="${f.url}" download="${esc(f.name)}" style="display:block"><img src="${f.url}" alt="${esc(f.name)}" style="width:100%;border-radius:10px;border:1px solid var(--line)"></a>`).join("")}</div>
+      ${hook?`<button class="btn primary" style="width:100%;margin-top:12px" data-a="exdiscord">📣 Post to Discord</button>`:""}
+      ${canShare?`<button class="btn ${hook?"":"primary"}" style="width:100%;margin-top:8px" data-a="exshare">Share…</button>`:""}
+      <button class="btn" style="width:100%;margin-top:8px" data-a="exsave">⬇ Save both images</button>
+      <button class="btn" style="width:100%;margin-top:8px" data-a="close">Close</button>`);
+  },
+  async exshare(){
+    if(!exCache) return;
+    try{ await navigator.share({ files: exCache.map(f=>new File([f.blob], f.name, {type:"image/png"})), title: charName(cur()) }); }catch(err){}
+  },
+  exsave(){
+    if(!exCache) return;
+    exCache.forEach((f,i)=>setTimeout(()=>{ const a = document.createElement("a"); a.href = f.url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }, i*400));
+  },
+  async exdiscord(){
+    if(!exCache) return; const d = dsc(); if(!d.url) return;
+    const who = charName(cur()).slice(0,80);
+    const body = new FormData();
+    body.append("payload_json", JSON.stringify({ username: who, content: `📜 **${who}** — character sheet`, allowed_mentions: { parse: [] } }));
+    exCache.forEach((f,i)=>body.append(`files[${i}]`, f.blob, f.name));
+    try{
+      const res = await fetch(d.url + (d.url.includes("?") ? "&" : "?") + "wait=true", { method:"POST", body });
+      if(!res.ok) throw new Error("Discord said " + res.status);
+      toast("Discord", "✓", "Sheet posted");
+    }catch(err){ toast("Discord", "✕", esc(err.message || "Couldn't post")); }
+  }
+});
+for(const a of ["exportpng","exshare","exsave","exdiscord"]) HD_SAFE.add(a);
 
 /* ============ demo character (original) ============ */
 const DEMO = {

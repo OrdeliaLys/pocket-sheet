@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <title>Pocket Sheet — PF2e</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&family=Cormorant+Garamond:wght@600;700&family=IM+Fell+English&family=Orbitron:wght@600;700&family=Share+Tech+Mono&family=Pirata+One&family=Playfair+Display:ital,wght@1,700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&family=Cormorant+Garamond:wght@600;700&family=IM+Fell+English&family=Orbitron:wght@600;700&family=Share+Tech+Mono&family=Pirata+One&family=Limelight&family=Playfair+Display:ital,wght@1,700&display=swap" rel="stylesheet">
 <style>
 :root{
   --bg:#14161c; --panel:#1d2029; --panel2:#252935; --line:#323746;
@@ -199,6 +199,23 @@ body[data-theme=blood]{--bg:#0a0607;--panel:#150b0d;--panel2:#1e1013;--line:#3a1
 body[data-theme=blood] .card{border-top-color:#c9a24a55}
 body[data-theme=blood] .big{text-shadow:0 0 14px #c4122f99}
 body[data-theme=blood] .charsel select{font-size:20px;font-weight:400}
+body[data-theme=aviator]{--bg:#1a110b;--panel:#2a1a10;--panel2:#352215;--line:#5c3b22;--text:#f4ead9;--dim:#cdb08d;--faint:#8f7359;--accent:#d9a857;--on-accent:#241507;--hp:#d23b3b;--temp:#3fc7c2;--good:#8fbf6a;--focus:#3fc7c2;--hero:#e8c26a;--lust:#e0679a;--radius:10px;--head:Limelight,serif;
+  --r-u:#8f7359;--r-t:#3fc7c2;--r-e:#c98f4a;--r-m:#d9a857;--r-l:#d23b3b;
+  --bodybg:radial-gradient(ellipse at 50% -25%,#f4ead924 0,transparent 55%),radial-gradient(ellipse at 110% 110%,#3fc7c214 0,transparent 45%),repeating-linear-gradient(115deg,#ffffff05 0 2px,transparent 2px 9px)}
+body[data-theme=aviator] .card{background:linear-gradient(172deg,#3b2416,#27180e 70%);border-color:#6b4528;outline:1.5px dashed #c9935e4d;outline-offset:-6px;box-shadow:0 6px 18px #0007}
+body[data-theme=aviator] .card h3{color:#e3c48f;letter-spacing:.08em}
+body[data-theme=aviator] .chip{background:radial-gradient(circle at 7px 7px,#e3b866 1.5px,#6b4528 2px,transparent 2.6px),radial-gradient(circle at calc(100% - 7px) 7px,#e3b866 1.5px,#6b4528 2px,transparent 2.6px),repeating-linear-gradient(180deg,#3e2817 0 5px,#2c1c10 5px 7px);border-color:#6b4528}
+body[data-theme=aviator] .btn.primary,body[data-theme=aviator] .seg button.on,body[data-theme=aviator] .pill.on{background:linear-gradient(180deg,#efcd7c,#b98a3b);color:#241507;border-color:#8a6127;box-shadow:inset 0 1px 0 #fff6}
+body[data-theme=aviator] .stat,body[data-theme=aviator] .btn{border-color:#5c3b22}
+body[data-theme=aviator] .big{color:#f7efe2;text-shadow:0 2px 0 #0006,0 0 16px #d9a85744}
+body[data-theme=aviator] .charsel select{font-size:18px;font-weight:400;letter-spacing:.03em}
+body[data-theme=aviator] .tok .ring{box-shadow:0 0 0 2px #d9a857,0 0 0 4px #4a2f1b,0 0 0 5px #b98a3b}
+body[data-theme=aviator] .bar{background:#f4ead91a}
+body[data-theme=aviator] .nav{background:linear-gradient(180deg,#2c1c10,#1a110b);border-top:2px solid #6b4528}
+body[data-theme=aviator] .sheet{background:linear-gradient(180deg,#efe4d0,#e2d4ba);color:#2a1a10;--text:#2a1a10;--dim:#6b5038;--faint:#8f7359;--panel2:#e8dcc4;--line:#bba383;--bg:#f6eedf;border-top:4px solid #8a6127}
+body[data-theme=aviator] .sheet .btn{background:#f6eedf}
+body[data-theme=aviator] .sheet .btn.primary,body[data-theme=aviator] .sheet .seg button.on{background:linear-gradient(180deg,#efcd7c,#b98a3b)}
+body[data-theme=aviator] .sheet .btn.red{background:#d23b3b;color:#fff}
 body[data-theme=velvet]{--bg:#1a0a14;--panel:#26101f;--panel2:#321629;--line:#4e2342;--text:#ffe8f2;--dim:#d6a3bf;--faint:#9a6a85;--accent:#ff7aa8;--on-accent:#2a0716;--hp:#ff4f6d;--temp:#b18cff;--good:#7fd6a8;--focus:#c792ff;--hero:#ffc1d6;--lust:#ff5ca8;--radius:20px;--head:"Playfair Display",serif;
   --bodybg:radial-gradient(ellipse at 10% 0%,#ff5ca833 0,transparent 45%),radial-gradient(ellipse at 100% 100%,#8a2be233 0,transparent 50%)}
 body[data-theme=velvet] .card{background:linear-gradient(160deg,#2e1326,#220d1b);box-shadow:0 8px 30px #ff5ca812}
@@ -454,6 +471,7 @@ body[data-theme=hud] .nav .ti{stroke-linecap:square;stroke-linejoin:miter;stroke
 body[data-theme=parchment] .nav .ti{stroke-width:1.5}
 body[data-theme=velvet] .nav .ti{stroke-width:1.5}
 body[data-theme=blood] .nav .ti{stroke-width:1.8}
+body[data-theme=aviator] .nav .ti{stroke-width:1.6}
 
 .ib .ico{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;display:block}
 .ib{background:color-mix(in srgb,var(--t) 16%,var(--panel2))!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--t) 40%,transparent)!important}
@@ -586,6 +604,7 @@ const THEMES = {
   parchment:{name:"Parchment",      blurb:"Light · ink & wax seal", icons:["heartO","quill","dagger","scroll","scales","menu","heartDrop","cross"], logo:"✒", dots:["#e9dcbf","#8e1b1b","#2b1d10","#a8741a"]},
   hud:      {name:"Isekai HUD",     blurb:"Neon game interface", icons:["heart","grid","swords","starS","square","chevrons","heartO","diamondS"], logo:"▣", dots:["#05070d","#20e3ff","#ff3b6b","#ffd23d"]},
   blood:    {name:"Blood Moon",     blurb:"Crimson, black & gold", icons:["skull","staff","dagger","moon","urn","menu","heartDrop","cross"], logo:"☾", dots:["#0a0607","#c4122f","#c9a24a","#f0e2d8"]},
+  aviator:  {name:"Sky Ace",        blurb:"Leather, brass & open sky", icons:["heart","goggles","swords","prop","compass","menu","steam","wings"], logo:"✈", dots:["#2a1a10","#d9a857","#f4ead9","#d23b3b"]},
   velvet:   {name:"Velvet",         blurb:"Plum, rose & candle glow", icons:["heart","leaf","rose","sparkle","candle","menu","lips","flower"], logo:"🌹", dots:["#1a0a14","#ff7aa8","#c792ff","#ffc1d6"]}
 };
 function themeKey(){ const t = cur()?.theme || S.defaultTheme; return THEMES[t] ? t : "tavern"; }
@@ -631,6 +650,10 @@ const TAB_SVG = {
   candle:`<path d="M9 10.5h6v9.5H9zM12 10.5V8M6.5 20.5h11"/><path fill="currentColor" stroke="none" d="M12 2.5c1.7 1.8 1.8 3.4 0 4.6-1.8-1.2-1.7-2.8 0-4.6z"/>`,
   lips:`<path d="M3 12c2-3 5-5 6.5-4 .9.6 1.6.6 2.5 0s1.6-.6 2.5 0C16 7 19 9 21 12c-2 3.2-5 6-9 6s-7-2.8-9-6zM3 12c3 .9 6 1 9 .2 3 .8 6 .7 9-.2"/>`,
   flower:`<circle cx="12" cy="7.3" r="2.7"/><circle cx="16.5" cy="10.6" r="2.7"/><circle cx="14.8" cy="15.9" r="2.7"/><circle cx="9.2" cy="15.9" r="2.7"/><circle cx="7.5" cy="10.6" r="2.7"/><circle fill="currentColor" stroke="none" cx="12" cy="12" r="1.7"/>`,
+  goggles:`<path d="M2.5 11.5c0-2.3 1.6-3.5 4.4-3.5h10.2c2.8 0 4.4 1.2 4.4 3.5 0 2.4-1.7 4-3.9 4-2.2 0-3.1-1.8-5.6-1.8s-3.4 1.8-5.6 1.8c-2.2 0-3.9-1.6-3.9-4z"/><circle cx="7.3" cy="11.6" r="2.1"/><circle cx="16.7" cy="11.6" r="2.1"/>`,
+  prop:`<circle cx="12" cy="12" r="1.8"/><path d="M12 10.2C10.8 6.5 11.2 3.8 12 3c.8.8 1.2 3.5 0 7.2M13.6 12.9c3.8 1 5.8 2.9 6.1 4-1.1.3-3.7-.5-6.6-2.8M10.4 12.9c-3.8 1-5.8 2.9-6.1 4 1.1.3 3.7-.5 6.6-2.8"/>`,
+  compass:`<circle cx="12" cy="12" r="8.5"/><path d="M15.2 8.8l-1.9 4.5-4.5 1.9 1.9-4.5z"/><path d="M12 3.5v1.6M12 18.9v1.6M3.5 12h1.6M18.9 12h1.6"/>`,
+  wings:`<circle cx="12" cy="12" r="2"/><path d="M10 11.3C7.4 9.6 4.6 9.3 2.3 10c1.6.7 2.6 1.6 3.1 2.6 1.6.4 3 .4 4.6-.1M14 11.3c2.6-1.7 5.4-2 7.7-1.3-1.6.7-2.6 1.6-3.1 2.6-1.6.4-3 .4-4.6-.1M12 14v3.5"/>`,
   chevrons:`<path d="M5 6h14M5 12h14M5 18h14"/>`
 };
 function tabIcon(name, fallback){ const d = TAB_SVG[name]; return d ? `<svg class="ti" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>` : esc(fallback||name); }

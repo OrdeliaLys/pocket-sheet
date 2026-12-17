@@ -2663,20 +2663,84 @@ const SW_CONDS = [["blinded"],["charmed"],["deafened"],["exhaustion",1],["fright
 VALUED.add("exhaustion");
 const SW_ARMOR = { none:["No armor",10,99], light:["Light armor",11,99], medium:["Medium armor",14,2], heavy:["Heavy armor",16,0] };
 const SW_WPN = [
-  {name:"Blaster pistol", dmg:"1d6", dtype:"energy", abil:"dex", props:"Range 40/160 · reload"},
-  {name:"Hold-out", dmg:"1d4", dtype:"energy", abil:"dex", props:"Range 30/120 · hidden, light"},
-  {name:"Vibrodagger", dmg:"1d4", dtype:"kinetic", abil:"fin", props:"Finesse, light, thrown 20/60"},
-  {name:"Vibrostaff", dmg:"1d6", dtype:"kinetic", abil:"str", props:"Versatile (1d8)"},
-  {name:"Unarmed strike", dmg:"1", dtype:"kinetic", abil:"str", props:""}
+  {name:"Blaster pistol", dmg:"1d6", dtype:"energy", abil:"dex", kind:"blaster", cat:"simple", props:"Range 40/160 · reload"},
+  {name:"Hold-out", dmg:"1d4", dtype:"energy", abil:"dex", kind:"blaster", cat:"simple", props:"Range 30/120 · hidden, light"},
+  {name:"Vibrodagger", dmg:"1d4", dtype:"kinetic", abil:"fin", kind:"vibro", cat:"simple", props:"Finesse, light, thrown 20/60"},
+  {name:"Vibrostaff", dmg:"1d6", dtype:"kinetic", abil:"str", kind:"vibro", cat:"simple", props:"Versatile (1d8)"},
+  {name:"Unarmed strike", dmg:"1", dtype:"kinetic", abil:"str", kind:"other", cat:"simple", props:""}
 ];
+/* species that fill themselves in */
+const SW_SPECIES = {
+  human:{ name:"Human", speed:30, langs:"Galactic Basic + one of your choice",
+    asiRule:"+2 to one score and +1 to two others — or +1 to four scores",
+    traits:[["Defiant","Once per short or long rest, when you or a creature you can see (that can see and understand you) makes an ability check, attack roll or saving throw, add a d4 to the roll. No action needed."],
+            ["Human Versatility","Proficiency in one skill, one tool and one weapon of your choice."]],
+    uses:[{id:"defiant", name:"Defiant (d4)", max:1, reset:"short"}] }
+};
+function swHumanOK(D){ const v = SW_AB.map(k=>n(D.bonus[k])).filter(Boolean).sort((a,b)=>b-a).join(","); return v==="2,1,1" || v==="1,1,1,1"; }
+const ASI_LV = [4,8,12,16,19];
+/* Armstech Engineering (PHB) */
+const ARMS_FEATS = [
+  [3,"Bonus Proficiencies","Armstech's implements, medium armor, martial blasters and martial vibroweapons. Crafting with armstech's implements is twice as fast."],
+  [3,"Modified Weaponry","Over a long rest, turn one unenhanced weapon you're proficient with into your modified weapon: only you can use it, it needs attunement and it works as your tech focus. It has modification slots (engineer table). Each mod past your proficiency bonus lowers your tech point max by 1. Each long rest you can install, swap or remove mods up to your Int modifier. At 9th level you can keep two modified weapons."],
+  [3,"Close Call","When you miss with your modified weapon, spend a Potent Aptitude use: roll the die and add it to the attack roll."],
+  [6,"Armstech's Strike","Once per round, when you damage a creature with your modified weapon, add 1d6 of the weapon's damage type (2d6 at 11th, 3d6 at 17th)."],
+  [14,"Targeting Matrix","When you cast a tech power that makes creatures in an area save, you can instead attack one target in range with your modified weapon. On a hit it suffers the effects as if it failed. 5 uses (6 at 17th) per long rest."],
+  [18,"Armstech's Salvo","With Targeting Matrix on a power that would affect several creatures, attack each of them instead. Each one you hit suffers the failed-save effects."]
+];
+function swArms(c){ return swIsEng(c) && /armstech/i.test(c.archetype||"") && n(c.level,1) >= 3; }
+const swScale = L => L>=13 ? 3 : L>=9 ? 2 : 1;
+const ARMS_MODS = [
+  ["accuracy","Accuracy Focus",5,"blaster",null,"+1 to attack rolls (+2 at 9th, +3 at 13th)."],
+  ["amplifying","Amplifying Barrel",5,"blaster",null,"+1 to damage rolls (+2 at 9th, +3 at 13th)."],
+  ["bayonet","Bayonet",0,"blaster",null,"A short blade: melee attack, 1d6 kinetic, finesse."],
+  ["booming","Booming Strikes",5,null,null,"Once per turn on a hit, +1d6 damage — but it booms, heard 100 ft away (advantage to find you by sound)."],
+  ["burst","Burst Core",0,"blaster",null,"The weapon gains the burst property (burst number = its reload number)."],
+  ["celerity","Celerity Oscillator",0,null,null,"Once per turn when you deal damage: +10 ft speed until your next turn, and that creature can't make opportunity attacks against you this turn."],
+  ["collapsible","Collapsible Frame",0,"vibro",null,"The weapon gains reach."],
+  ["compensation","Compensation Oscillator",0,"vibro",null,"Removes the dexterity property from the vibroweapon."],
+  ["contoured","Contoured Grip",5,"vibro",null,"+1 to attack rolls (+2 at 9th, +3 at 13th)."],
+  ["expanded","Expanded Magazine",0,"blaster",null,"Reload once without using an action (then reload with an action before using it again)."],
+  ["flashlight","Flashlight",0,null,null,"Bonus action: toggle a 60-ft cone of bright light."],
+  ["harpoon","Harpoon Reel",0,null,null,"Ranged attack 30/60, 1d6 kinetic. The target is impaled and tethered by 60 ft of cable; bonus action to reel yourself to it (or it to you if it's smaller)."],
+  ["imbue","Imbue Weapon",9,null,null,"Over a short rest, store an at-will tech power in the weapon; it's released on your next hit."],
+  ["impburst","Improved Burst Core",9,null,"burst","Burst number becomes half the reload number."],
+  ["integrated","Integrated Magazine",0,null,"expanded","Reload twice without using an action."],
+  ["jagged","Jagged Oscillator",0,"vibro",null,"On a critical hit, +1d8 kinetic damage."],
+  ["keen","Keen Oscillator",5,null,"jagged","See the book."]
+];
+const ARMS_MOD = Object.fromEntries(ARMS_MODS.map(m=>[m[0], m]));
+function swKind(w){ return w.kind || (w.dtype==="energy" ? "blaster" : /vibro|blade|staff|knife|sword/i.test(w.name||"") ? "vibro" : "other"); }
+// Is the character proficient with this weapon? [yes/no, why]
+function swWProf(c,w){
+  const mode = w.profMode || (w.prof===false ? "no" : "auto");
+  if(mode==="yes") return [true,"set by you"];
+  if(mode==="no") return [false,"set by you"];
+  const cat = w.cat || "simple";
+  if(cat==="simple") return [true, swIsEng(c) ? "engineer" : "simple"];
+  if(swArms(c) && ["blaster","vibro"].includes(swKind(w))) return [true,"Armstech"];
+  const hw = String(c.humanWeapon||"").trim().toLowerCase();
+  if(c.speciesKey==="human" && hw && String(w.name||"").toLowerCase().includes(hw)) return [true,"Human Versatility"];
+  return [false,"martial — not proficient"];
+}
+function swMW(c){ c.mw ||= []; return c.mw; }
+function swModOf(c,w){ return swArms(c) ? swMW(c).find((m,i)=>m.id===w.id && (i===0 || c.level>=9)) : null; }
+function swModCount(c){ if(!swArms(c)) return 0; return swMW(c).slice(0, c.level>=9 ? 2 : 1).reduce((a,m)=>a + (m.id ? (m.mods||[]).length + (m.custom||[]).length : 0), 0); }
 const SW_TABS = [["play","❤","Play"],["stats","◈","Stats"],["attacks","⚔","Actions"],["spells","✦","Powers"],["features","❖","Features"],["gear","⛁","Gear"],["more","☰","More"]];
 
 function isSW(e){ return !!(e && e.char && e.char.system === "sw5e"); }
 function swMod(v){ return Math.floor((n(v,10) - 10) / 2); }
 function swPB(lvl){ return Math.ceil(n(lvl,1)/4) + 1; }
+function swSkP(c,k){ return Math.max(n(c.skills?.[k]), c.speciesKey==="human" && c.humanSkill===k ? 1 : 0); }
 function swCls(c){ return SW_CLASSES[c.classKey] || SW_CLASSES.other; }
 function swIsEng(c){ return c.classKey === "engineer"; }
-function swScore(c,k){ return n(c.scores?.[k],10) + n(c.bonus?.[k]); }
+function swASI(c){ const out = {}; for(const lv of ASI_LV){ if(lv > n(c.level,1)) continue; const a = c.asi?.[lv]; if(!a || a.feat) continue; for(const k of [a.a, a.b]) if(SW_AB.includes(k)) out[k] = (out[k]||0) + 1; } return out; }
+function swScore(c,k){
+  const base = n(c.scores?.[k],10) + n(c.bonus?.[k]);
+  const add = n(swASI(c)[k]), master = swIsEng(c) && n(c.level,1) >= 20 && (k==="con"||k==="int") ? 2 : 0;
+  if(!add && !master) return base;
+  return Math.max(base, Math.min(20 + master, base + add + master));
+}
 function swCastAbil(c){
   const k = c.caster?.abil || "int";
   if(k === "wischa") return swMod(swScore(c,"wis")) >= swMod(swScore(c,"cha")) ? "wis" : "cha";
@@ -2689,7 +2753,7 @@ function swDerive(c){
   for(const k of SW_AB) m[k] = swMod(swScore(c,k));
   const cl = swCls(c), d = { mod:m, pb, saves:{}, skills:{} };
   for(const k of SW_AB) d.saves[k] = m[k] + ((c.saveProfs||[]).includes(k) ? pb : 0) + n(c.saveBonus);
-  for(const [k,,ab] of SW_SKILLS){ const p = n(c.skills?.[k]); d.skills[k] = m[ab] + (p===2 ? pb*2 : p===1 ? pb : (c.jack ? Math.floor(pb/2) : 0)); }
+  for(const [k,,ab] of SW_SKILLS){ const p = swSkP(c,k); d.skills[k] = m[ab] + (p===2 ? pb*2 : p===1 ? pb : (c.jack ? Math.floor(pb/2) : 0)); }
   const ar = SW_ARMOR[c.armor?.kind || "none"] || SW_ARMOR.none;
   d.ac = n(c.armor?.base, ar[1]) + Math.min(m.dex, ar[2]) + n(c.armor?.shield) + n(c.armor?.misc);
   d.init = m.dex + n(c.initBonus);
@@ -2705,7 +2769,8 @@ function swDerive(c){
     d.dc = 8 + pb + m[ab]; d.atk = pb + m[ab];
     d.pts = Math.max(0, L * n(c.caster.per, cl.per || 0) + m[ab] + n(c.caster.extra));
     d.maxPL = n(c.caster.maxPL) || (cl.full ? swFullMaxPL(L) : 1);
-    if(swIsEng(c)) d.pts = Math.max(0, d.pts - Math.max(0, n(c.modsInstalled) - pb));
+    d.modPenalty = swIsEng(c) ? Math.max(0, swModCount(c) - pb) : 0;
+    d.pts = Math.max(0, d.pts - d.modPenalty);
   }
   if(swIsEng(c)){
     d.potentDie = L >= 15 ? 12 : L >= 10 ? 10 : L >= 5 ? 8 : 6;
@@ -2724,14 +2789,14 @@ function swDerive(c){
   return c;
 }
 function swNewDraft(){
-  return { system:"sw5e", format:"sw5e-pocket-sheet", name:"", species:"", speedFt:30, speciesNotes:"", languages:"Galactic Basic",
+  return { system:"sw5e", format:"sw5e-pocket-sheet", name:"", speciesKey:"human", species:"Human", speedFt:30, speciesNotes:"", languages:"Galactic Basic + one of your choice", humanSkill:"", humanTool:"", humanWeapon:"",
     classKey:"engineer", className:"", archetype:"", level:1, saveProfs:["con","int"], hd:8,
-    method:"array", scores:{str:8,dex:13,con:14,int:15,wis:12,cha:10}, bonus:{str:0,dex:0,con:0,int:0,wis:0,cha:0},
+    method:"array", scores:{str:8,dex:13,con:14,int:15,wis:12,cha:10}, bonus:{str:0,dex:1,con:1,int:2,wis:0,cha:0}, asi:{},
     background:"", bgNotes:"", skills:{}, toolProfs:"Tinker's implements", jack:false,
     armor:{kind:"light", base:11, shield:0, misc:0, name:"Combat suit"}, initBonus:0, saveBonus:0,
     caster:{type:"tech", abil:"int", per:2, extra:0, maxPL:0}, modsInstalled:0,
     hpMode:"avg", hpManual:0, hpPerLevel:0, credits:0,
-    weapons:[], powers:[], featList:[] };
+    weapons:[], powers:[], featList:[], mw:[], startItems:[] };
 }
 function swFreshTrack(c, old, oldMax){
   const t = { hp:c.sw.hpMax, temp:0, conds:{}, uses:{}, qty:{}, notes: old?.notes || "",
@@ -2749,6 +2814,8 @@ function swUses(c){
   // limited-use abilities: built in for Engineer + any feature with uses
   const out = [];
   if(swIsEng(c)) out.push({id:"potent", name:`Potent Aptitude (d${c.sw.potentDie})`, max:c.sw.potentMax, reset: c.level>=5 ? "short" : "long"});
+  for(const u of (SW_SPECIES[c.speciesKey]?.uses || [])) out.push(u);
+  if(swArms(c) && c.level >= 14) out.push({id:"tmatrix", name:"Targeting Matrix", max: c.level>=17 ? 6 : 5, reset:"long"});
   for(const f of c.featList) if(n(f.max) > 0) out.push({id:f.id, name:f.name, max:n(f.max), reset:f.reset||"long"});
   return out;
 }
@@ -2756,10 +2823,15 @@ function swAC(c,t){ return c.sw.ac + (t.infuse && t.infuse.kind==="armor" ? 1 : 
 function swWpn(c,t,w){
   const m = c.sw.mod, ab = w.abil==="fin" ? Math.max(m.str,m.dex) : n(m[w.abil]);
   const inf = t.infuse && t.infuse.kind==="weapon" && t.infuse.id===w.id ? 1 : 0;
-  const hit = ab + (w.prof!==false ? c.sw.pb : 0) + n(w.bonus) + inf;
-  const flat = ab + n(w.bonus) + inf;
+  const [prof, profWhy] = swWProf(c,w), mw = swModOf(c,w), mods = new Set(mw ? mw.mods||[] : []), L = c.level;
+  const mHit = (mods.has("accuracy") && L>=5 ? swScale(L) : 0) + (mods.has("contoured") && L>=5 ? swScale(L) : 0);
+  const mDmg = mods.has("amplifying") && L>=5 ? swScale(L) : 0;
+  const hit = ab + (prof ? c.sw.pb : 0) + n(w.bonus) + inf + mHit;
+  const flat = ab + n(w.bonus) + inf + mDmg;
   const dmg = String(w.dmg||"1").trim() + (flat ? (flat>0?" + ":" − ") + Math.abs(flat) : "");
-  return { hit, dmg, inf };
+  return { hit, dmg, inf, prof, profWhy, mw, mods, mHit, mDmg,
+    strike: mw ? (L>=17 ? 3 : L>=11 ? 2 : L>=6 ? 1 : 0) : 0,
+    booming: mods.has("booming") && L>=5, jagged: mods.has("jagged") };
 }
 function swCrit(f){ return String(f).replace(/(\d*)d(\d+)/gi, (_,c,s)=>`${(n(c,1)||1)*2}d${s}`); }
 
@@ -2869,25 +2941,52 @@ function swStats(c,t){
   </div>
   <div class="card">
     <h3>Skills <span class="x">● proficient · ●● expertise</span></h3>
-    ${SW_SKILLS.map(([k,l,ab])=>{ const p = n(c.skills?.[k]); return `<button class="rollrow" data-a="roll5" data-l="${esc(NM("skill:"+k,l))}" data-m="${d.skills[k]}"><span><span class="rank rank${p?p+1:0}" style="min-width:26px">${p===2?"●●":p?"●":ab.toUpperCase()}</span>${RN("skill:"+k,l)}</span><span class="mod">${sgn(d.skills[k])}</span></button>`; }).join("")}
+    ${SW_SKILLS.map(([k,l,ab])=>{ const p = swSkP(c,k); return `<button class="rollrow" data-a="roll5" data-l="${esc(NM("skill:"+k,l))}" data-m="${d.skills[k]}"><span><span class="rank rank${p?p+1:0}" style="min-width:26px">${p===2?"●●":p?"●":ab.toUpperCase()}</span>${RN("skill:"+k,l)}</span><span class="mod">${sgn(d.skills[k])}</span></button>`; }).join("")}
   </div>`;
 }
 function swActions(c,t){
   let h = swAdvBar();
+  const potLeft = swIsEng(c) ? c.sw.potentMax - n(t.uses.potent) : 0;
   h += c.weapons.map(w=>{
     const r = swWpn(c,t,w);
-    return `<div class="card strike" style="margin-top:10px">
+    const tags = [r.mw ? "modified" : "", swKind(w)==="other" ? "" : (w.cat||"simple") + " " + (swKind(w)==="vibro" ? "vibroweapon" : "blaster"), w.dtype, w.props].filter(Boolean);
+    const extras = [];
+    if(r.strike) extras.push(`<button class="btn red small" data-a="swxdmg" data-f="${r.strike}d6" data-l="Armstech's Strike">+${r.strike}d6 Armstech's Strike<br><small class="tagline">once per round</small></button>`);
+    if(r.booming) extras.push(`<button class="btn red small" data-a="swxdmg" data-f="1d6" data-l="Booming Strikes">+1d6 Booming<br><small class="tagline">once per turn · loud</small></button>`);
+    if(r.mw) extras.push(`<button class="btn small" data-a="swclose" ${potLeft?"":"disabled style='opacity:.45'"}>Close Call +d${c.sw.potentDie}<br><small class="tagline">missed? uses Potent Aptitude</small></button>`);
+    const alt = [];
+    if(r.mods.has("bayonet")){ const m = Math.max(c.sw.mod.str, c.sw.mod.dex); alt.push(["Bayonet", m + c.sw.pb, `1d6${m?(m>0?" + ":" − ")+Math.abs(m):""}`, "kinetic · finesse · melee"]); }
+    if(r.mods.has("harpoon")){ const m = c.sw.mod.dex; alt.push(["Harpoon", m + c.sw.pb, `1d6${m?(m>0?" + ":" − ")+Math.abs(m):""}`, "kinetic · 30/60 · tethers the target"]); }
+    return `<div class="card strike" style="margin-top:10px${r.mw?";border-color:color-mix(in srgb,var(--accent) 45%,var(--line))":""}">
       <h4 class="flex">${badge("wpn:"+w.id, w.dtype==="energy"?"bolt":"", "weapon", "weapon")}<span>${RN("wpn:"+w.id, w.name)}</span>${r.inf?` <span class="tagline" style="color:var(--accent)">infused +1</span>`:""}</h4>
-      <div class="traits">${[w.dtype, w.props].filter(Boolean).map(x=>`<span class="trait">${esc(x)}</span>`).join("")}</div>
+      <div class="traits">${tags.map(x=>`<span class="trait">${esc(x)}</span>`).join("")}</div>
+      ${!r.prof?`<p class="tagline" style="color:var(--hp);margin:6px 0 0">Not proficient — no +${c.sw.pb} to hit${swIsEng(c)&&!swArms(c)&&(w.cat==="martial")?" (Armstech gives martial weapons at 3rd level)":""}</p>`:""}
+      ${r.mHit||r.mDmg?`<p class="tagline" style="color:var(--accent);margin:6px 0 0">Mods: ${[r.mHit?`+${r.mHit} to hit`:"", r.mDmg?`+${r.mDmg} damage`:""].filter(Boolean).join(", ")} included</p>`:""}
       <div class="grid3" style="margin-top:8px">
         <button class="btn" data-a="swatk" data-id="${esc(w.id)}"><b>${sgn(r.hit)}</b><br><small class="tagline">Attack</small></button>
         <button class="btn red" data-a="swdmg" data-id="${esc(w.id)}"><b>${esc(r.dmg)}</b><br><small class="tagline">Damage</small></button>
-        <button class="btn red" data-a="swdmg" data-id="${esc(w.id)}" data-crit="1"><b>${esc(swCrit(r.dmg))}</b><br><small class="tagline">Critical</small></button>
+        <button class="btn red" data-a="swdmg" data-id="${esc(w.id)}" data-crit="1"><b>${esc(swCrit(r.dmg) + (r.jagged ? " + 1d8" : ""))}</b><br><small class="tagline">Critical</small></button>
       </div>
+      ${extras.length?`<div class="grid${extras.length>=3?"3":extras.length===2?"2":"2"}" style="margin-top:8px">${extras.join("")}</div>`:""}
+      ${alt.map(([nm,hit,dmg,note])=>`<div class="res" style="margin-top:4px"><div class="lbl">${nm}<small>${note}</small></div><div class="flex"><button class="pill" data-a="roll5" data-l="${esc(w.name)}: ${nm}" data-m="${hit}" data-atk="1">${sgn(hit)}</button><button class="pill" data-a="swxdmg" data-f="${esc(dmg)}" data-l="${esc(w.name)}: ${nm}">${esc(dmg)}</button></div></div>`).join("")}
       <div class="flex" style="justify-content:flex-end;margin-top:6px"><button class="pill" data-a="swwpn" data-id="${esc(w.id)}">Edit</button></div>
     </div>`;
   }).join("");
   h += `<button class="btn" style="width:100%;margin-top:10px" data-a="swwpn">+ Add weapon</button>`;
+  if(swArms(c)){
+    const slots = c.sw.modSlots, n2 = c.level>=9 ? 2 : 1, mw = swMW(c), total = swModCount(c);
+    h += `<div class="card"><h3>Modified weaponry <span class="x">${total} mods · ${c.sw.pb} free</span></h3>`;
+    for(let i=0;i<n2;i++){
+      const m = mw[i] || {}, w = c.weapons.find(x=>x.id===m.id), used = w ? (m.mods||[]).length + (m.custom||[]).length : 0;
+      h += `<div class="res"><div class="lbl">${w ? esc(w.name) : `Weapon ${i+1}`}<small>${w ? `${used} / ${slots} slots` : "Not chosen yet — pick a weapon you're proficient with"}</small></div><div class="flex"><button class="pill" data-a="swmwpick" data-i="${i}">${w?"Change":"Choose"}</button>${w?`<button class="pill on" data-a="swmods" data-i="${i}">Mods</button>`:""}</div></div>`;
+      if(w && used) h += `<div class="traits" style="margin:-2px 0 6px">${[...(m.mods||[]).map(k=>ARMS_MOD[k]?.[1]||k), ...(m.custom||[])].map(x=>`<span class="trait">${esc(x)}</span>`).join("")}</div>`;
+    }
+    h += `${c.sw.modPenalty?`<p class="tagline" style="color:var(--hp);margin:6px 0 0">${c.sw.modPenalty} mod${c.sw.modPenalty>1?"s":""} past your proficiency bonus: −${c.sw.modPenalty} max tech points (already applied)</p>`:""}
+      <p class="faint" style="font-size:12px;margin:6px 0 0">Change up to ${Math.max(1, c.sw.mod.int)} mods per long rest.</p></div>`;
+  }
+  if(c.speciesKey==="human") h += `<div class="card"><h3>Defiant <span class="x">short or long rest</span></h3>
+    <div class="res"><div class="lbl">Add a d4<small>to your or a visible ally's check, attack or save — no action</small></div>${pips(1, 1 - Math.min(1, n(t.uses.defiant)), "swuse", 'data-id="defiant"', "var(--accent)", true)}</div>
+    <button class="btn small" style="width:100%" data-a="swdefiant" ${n(t.uses.defiant)?"disabled style='opacity:.45'":""}>Roll Defiant d4</button></div>`;
   if(swIsEng(c) && c.level >= 2){
     const inf = t.infuse;
     const label = !inf ? "Nothing infused" : inf.kind==="armor" ? "Armor (+1 AC)" : "Weapon: " + ((c.weapons.find(w=>w.id===inf.id)||{}).name || "?") + " (+1 attack & damage)";
@@ -2934,10 +3033,21 @@ function swFeatures(c,t){
     }).join("") + `</div>`;
     if(c.level < 3) h += `<p class="tagline" style="margin:0 4px 10px">At 3rd level you pick your Engineering Discipline (archetype).</p>`;
   }
+  if(swArms(c)){
+    h += `<div class="card"><h3>Armstech Engineering <span class="x">archetype</span></h3>` + ARMS_FEATS.filter(f=>f[0]<=c.level).map(([lv,nm,ds],i)=>{
+      const k = "armf:"+i;
+      return `<details class="sp" data-k="${k}" ${detailsKey(k)}><summary>${badge("armf:"+i, nm+" weapon", "classfeature", "class")}<span class="nm">${esc(nm)}</span><span class="tagline">Lv ${lv}</span></summary><div class="desc">${esc(ds)}</div></details>`;
+    }).join("") + `</div>`;
+    const nxt = ARMS_FEATS.find(f=>f[0]>c.level); if(nxt) h += `<p class="tagline" style="margin:0 4px 10px">Next Armstech feature: ${esc(nxt[1])} at level ${nxt[0]}.</p>`;
+  }
+  const sp = SW_SPECIES[c.speciesKey];
+  if(sp) h += `<div class="card"><h3>${esc(sp.name)} traits</h3>` + sp.traits.map(([nm,ds],i)=>{ const k = "spf:"+i; return `<details class="sp" data-k="${k}" ${detailsKey(k)}><summary>${badge("spf:"+i, nm, "ancestry", "ancestry")}<span class="nm">${esc(nm)}</span></summary><div class="desc">${esc(ds)}${nm==="Human Versatility"?`\nYour picks: skill ${esc(c.humanSkill ? (SW_SKILLS.find(x=>x[0]===c.humanSkill)||[])[1]||"—" : "—")} · tool ${esc(c.humanTool||"—")} · weapon ${esc(c.humanWeapon||"—")}`:""}</div></details>`; }).join("") + `</div>`;
+  const feats = ASI_LV.filter(lv=>lv<=c.level && c.asi?.[lv]?.feat && c.asi[lv].feat!=="?").map(lv=>[lv, c.asi[lv].feat]);
+  if(feats.length) h += `<div class="card"><h3>Feats</h3>${feats.map(([lv,f])=>`<div class="res"><div class="lbl">${esc(f)}<small>taken at level ${lv} instead of +2 ability</small></div></div>`).join("")}<p class="faint" style="font-size:12px;margin:4px 0 0">Add what each feat does under My features.</p></div>`;
   h += `<div class="card"><h3>Species, background &amp; more</h3>
-    ${c.species?`<div class="res"><div class="lbl">${esc(c.species)}<small style="white-space:pre-wrap">${esc(c.speciesNotes||"")}</small></div></div>`:""}
+    ${c.species && !sp?`<div class="res"><div class="lbl">${esc(c.species)}<small style="white-space:pre-wrap">${esc(c.speciesNotes||"")}</small></div></div>`:""}
     ${c.background?`<div class="res"><div class="lbl">${esc(c.background)}<small style="white-space:pre-wrap">${esc(c.bgNotes||"")}</small></div></div>`:""}
-    <div class="res"><div class="lbl">Proficiencies<small>${esc([swCls(c).profs, c.toolProfs && "Tools: "+c.toolProfs, c.languages && "Languages: "+c.languages].filter(Boolean).join(" · ")||"—")}</small></div></div></div>`;
+    <div class="res"><div class="lbl">Proficiencies<small>${esc([swCls(c).profs, swArms(c) && "Armstech: medium armor, martial blasters & vibroweapons, armstech's implements", c.speciesKey==="human" && [c.humanTool, c.humanWeapon].filter(Boolean).length && "Human: "+[c.humanTool, c.humanWeapon].filter(Boolean).join(", "), c.toolProfs && "Tools: "+c.toolProfs, c.languages && "Languages: "+c.languages].filter(Boolean).join(" · ")||"—")}</small></div></div></div>`;
   h += `<div class="card"><h3>My features <span class="x">archetype, feats…</span></h3>` + (c.featList.length ? c.featList.map(f=>{
     const k = "myf:"+f.id;
     return `<details class="sp" data-k="${esc(k)}" ${detailsKey(k)}><summary>${badge("myf:"+f.id, f.name, "feat", "feat")}<span class="nm">${RN("myf:"+f.id, f.name)}</span>${f.lvl?`<span class="tagline">Lv ${esc(f.lvl)}</span>`:""}</summary><div class="desc">${esc(f.desc||"")}<div class="flex" style="margin-top:8px"><button class="btn small" data-a="swfeat" data-id="${esc(f.id)}">Edit</button></div></div></details>`;
@@ -3001,8 +3111,25 @@ function renderWizard(){
       ${wzLabel("Character name", wzInput("name", D.name, 'maxlength="60" placeholder="e.g. Vexa Tal"'))}
       ${wzTip("Start with an idea: who were they before adventuring, and why do they tinker, fight or travel? The rest of the choices follow from that.")}`;
   }
-  if(key==="species"){
-    body = `${wzLabel("Species", wzInput("species", D.species, 'placeholder="e.g. Twi\'lek, Human, Zabrak"'))}
+  if(key==="species" && SW_SPECIES[D.speciesKey]){
+    const sp = SW_SPECIES[D.speciesKey], ok = swHumanOK(D);
+    body = `${wzLabel("Species", `<select class="rollin" style="width:100%" data-wz="speciesKey" data-re="1"><option value="human" selected>Human (filled in for you)</option><option value="">Other species (type it in)</option></select>`)}
+      <div class="rankhead" style="margin-top:14px"><b style="font-size:13px">Ability score increases</b><span class="tagline" style="color:${ok?"var(--good)":"var(--hp)"}">${ok?"✓ valid":"not valid yet"}</span></div>
+      ${wzTip(esc(sp.asiRule) + (swIsEng(D)?". For an engineer: <b>+2 Intelligence, +1 Constitution, +1 Dexterity</b>.":"."))}
+      <button class="btn small" style="width:100%;margin-top:8px" data-a="wzhumanasi">${swIsEng(D)?"Use +2 Int, +1 Con, +1 Dex":"Suggest from my class"}</button>
+      ${SW_AB.map(k=>`<div class="res"><div class="lbl">${SW_ABN[k]}</div>${wzStep("bonus."+k, sgn(n(D.bonus[k])), 0, 2)}</div>`).join("")}
+      <div class="rankhead" style="margin-top:14px"><b style="font-size:13px">Human Versatility</b><span class="tagline">one skill, one tool, one weapon</span></div>
+      ${wzLabel("Skill", `<select class="rollin" style="width:100%" data-wz="humanSkill" data-re="1"><option value="">— pick a skill —</option>${SW_SKILLS.map(([k,l])=>`<option value="${k}" ${D.humanSkill===k?"selected":""}>${esc(l)}</option>`).join("")}</select>`)}
+      <div class="grid2">${wzLabel("Tool", wzInput("humanTool", D.humanTool, 'placeholder="e.g. slicer\'s kit"'))}${wzLabel("Weapon", wzInput("humanWeapon", D.humanWeapon, 'placeholder="e.g. Sniper rifle"'))}</div>
+      ${wzTip("A martial weapon you name here counts as proficient right away — handy before Armstech gives you all martial weapons at 3rd level.")}
+      ${wzLabel("Languages", wzInput("languages", D.languages))}
+      <div class="rankhead" style="margin-top:14px"><b style="font-size:13px">Also added for you</b></div>
+      ${sp.traits.map(([nm,ds])=>`<p class="muted" style="font-size:13px;margin:6px 0"><b style="color:var(--text)">${esc(nm)}.</b> ${esc(ds)}</p>`).join("")}
+      <p class="tagline">Speed 30 ft · Medium. Defiant is tracked on Play and Actions.</p>`;
+  }
+  else if(key==="species"){
+    body = `${wzLabel("Species", `<select class="rollin" style="width:100%" data-wz="speciesKey" data-re="1"><option value="human">Human (filled in for you)</option><option value="" selected>Other species (type it in)</option></select>`)}
+      ${wzLabel("Species name", wzInput("species", D.species, 'placeholder="e.g. Twi\'lek, Zabrak"'))}
       <div class="grid2">${wzLabel("Speed (ft)", wzInput("speedFt", D.speedFt, 'inputmode="numeric"'))}${wzLabel("Languages", wzInput("languages", D.languages))}</div>
       <div class="rankhead" style="margin-top:14px"><b style="font-size:13px">Ability score increases</b><span class="tagline">from your species</span></div>
       ${SW_AB.map(k=>`<div class="res"><div class="lbl">${SW_ABN[k]}</div>${wzStep("bonus."+k, sgn(n(D.bonus[k])), -2, 3)}</div>`).join("")}
@@ -3014,10 +3141,16 @@ function renderWizard(){
     body = `${wzLabel("Class", `<select class="rollin" style="width:100%" data-wz="classKey" data-re="1">${Object.entries(SW_CLASSES).map(([k,v])=>`<option value="${k}" ${D.classKey===k?"selected":""}>${esc(v.name)}</option>`).join("")}</select>`)}
       ${D.classKey==="other"?wzLabel("Class name", wzInput("className", D.className)):""}
       <div class="res" style="margin-top:10px"><div class="lbl">Level</div>${wzStep("level", D.level, 1, 20)}</div>
+      ${swIsEng(D)?(()=>{ const L = D.level, arms = /armstech/i.test(D.archetype||"");
+        const now = [...ENG_FEATS.filter(f=>f[0]===L||(L>=4&&ASI_LV.includes(L)&&f[1]==="Ability Score Improvement"&&f[0]===4)).map(f=>f[1]), ...(arms?ARMS_FEATS.filter(f=>f[0]===L).map(f=>"Armstech: "+f[1]):[]), ...(L===5?["Potent Aptitude d8"]:L===10?["Potent Aptitude d10"]:L===15?["Potent Aptitude d12"]:[]), ...(L>1&&ENG.known[L-1]>ENG.known[L-2]?[`${ENG.known[L-1]-ENG.known[L-2]} new tech power${ENG.known[L-1]-ENG.known[L-2]>1?"s":""}`]:[]), ...(L>1&&swFullMaxPL(L)>swFullMaxPL(L-1)?[`level ${swFullMaxPL(L)} powers`]:[]), ...(L===9&&arms?["a second modified weapon"]:[])];
+        const uniq = [...new Set(now)];
+        return uniq.length ? `<div class="card" style="margin:8px 0;padding:10px 12px;background:var(--panel2)"><b style="font-size:13px">New at level ${L}</b><p class="muted" style="font-size:13px;margin:4px 0 0">${uniq.map(esc).join(" · ")}${ASI_LV.includes(L)?" — pick it on the Abilities step":""}</p></div>` : ""; })():""}
       <div class="res"><div class="lbl">Hit die</div>${wzStep("hd", "d"+n(D.hd,cl.hd), 6, 12)}</div>
       <div class="rankhead" style="margin-top:12px"><b style="font-size:13px">Saving throw proficiencies</b><span class="tagline">your class gives two</span></div>
       <div class="flex wrap">${SW_AB.map(k=>`<button class="pill ${(D.saveProfs||[]).includes(k)?"on":""}" data-a="wzsave" data-k="${k}">${SW_ABN[k]}</button>`).join("")}</div>
-      ${wzLabel(`Archetype${D.level<3?" (you pick it at 3rd level)":""}`, wzInput("archetype", D.archetype, `list="arch-list" placeholder="${swIsEng(D)?"e.g. Armormech Engineering":"Archetype name"}"`) + archOpts)}
+      ${swIsEng(D)?wzLabel(`Engineering Discipline${D.level<3?" (you pick it at 3rd level — you can choose now)":""}`, `<select class="rollin" style="width:100%" data-wz="archetype" data-re="1"><option value="">— not chosen —</option>${ENG_ARCH.map(([a,src])=>`<option value="${esc(a)}" ${D.archetype===a?"selected":""}>${esc(a)}${a==="Armstech Engineering"?" — fully automated":""} (${src==="Player's Handbook"?"PHB":"EC"})</option>`).join("")}</select>`)
+        : wzLabel(`Archetype${D.level<3?" (you pick it at 3rd level)":""}`, wzInput("archetype", D.archetype, 'placeholder="Archetype name"'))}
+      ${/armstech/i.test(D.archetype||"")?wzTip(`Armstech: martial blasters &amp; vibroweapons and medium armor at 3rd level, a modified weapon with mods, Close Call, then Armstech's Strike at 6th. All tracked on the Actions tab.`):""}
       ${cl.profs?wzTip(esc(cl.profs)):""}
       ${swIsEng(D)?wzTip("Engineers are techcasters: they spend <b>tech points</b> on powers, and help allies with <b>Potent Aptitude</b>. Archetypes aren't optional — every engineer picks one at 3rd level. The PHB has Armormech and Armstech; the ones in your PDF are Expanded Content, which most tables allow but check with your GM."):wzTip("Check your class table in the book for its hit die, saving throws and whether it casts powers — then set casting on the Powers step.")}`;
   }
@@ -3036,7 +3169,13 @@ function renderWizard(){
           : `<input class="rollin" style="width:64px;flex:none;text-align:center" inputmode="numeric" data-wz="scores.${k}" data-num="1" data-pv="1" value="${base}">`;
         return `<div class="res"><div class="lbl">${SW_ABN[k]}<small data-pvo="${k}">${n(D.bonus[k])?`${base} ${sgn(D.bonus[k])} species = `:""}<b style="color:var(--text)">${fin}</b> → modifier ${sgn(swMod(fin))}</small></div>${ctl}</div>`;
       }).join("")}
-      ${swIsEng(D)?wzTip("Engineer: Intelligence first (powers, tech points, Potent Aptitude), Constitution second (HP), then Dexterity (AC, blasters)."):""}`;
+      ${swIsEng(D)?wzTip("Engineer: Intelligence first (powers, tech points, Potent Aptitude), Constitution second (HP), then Dexterity (AC, blasters)."):""}
+      ${ASI_LV.filter(lv=>lv<=D.level).map(lv=>{ const a = (D.asi ||= {})[lv] ||= {a:"",b:"",feat:""};
+        const sel = (f) => `<select class="rollin" style="width:100%" data-wz="asi.${lv}.${f}" data-re="1"><option value="">—</option>${SW_AB.map(k=>`<option value="${k}" ${a[f]===k?"selected":""}>+1 ${SW_ABN[k]}</option>`).join("")}</select>`;
+        return `<div class="rankhead" style="margin-top:14px"><b style="font-size:13px">Level ${lv} improvement</b><span class="tagline">${a.feat?"feat":a.a&&a.b?(a.a===a.b?"+2 "+SW_ABN[a.a]:"+1 / +1"):"not picked"}</span></div>
+          <div class="seg" style="grid-template-columns:1fr 1fr">${[["","Ability scores"],["feat","A feat"]].map(([k,l])=>`<button class="${(a.feat?"feat":"")===k?"on":""}" data-a="wzasimode" data-lv="${lv}" data-v="${k}">${l}</button>`).join("")}</div>
+          ${a.feat ? wzLabel("Feat name", wzInput(`asi.${lv}.feat`, a.feat==="?"?"":a.feat, 'placeholder="Feat name"')) : `<div class="grid2">${sel("a")}${sel("b")}</div>`}`; }).join("")}
+      ${ASI_LV.some(lv=>lv<=D.level)?wzTip("Pick the same ability twice for +2. Scores can't go above 20."):""}`;
   }
   if(key==="background"){
     body = `${wzLabel("Background", wzInput("background", D.background, 'placeholder="e.g. Scientist, Spacer, Smuggler"'))}
@@ -3047,8 +3186,8 @@ function renderWizard(){
   if(key==="skills"){
     const list = cl.skillList || [];
     const count = Object.values(D.skills||{}).filter(Boolean).length;
-    body = `${wzTip(`${cl.skillN?`${esc(cl.name)}: pick <b>${cl.skillN}</b> from the highlighted ones, plus <b>2</b> from your background (and any your species gives).`:"Pick your class skills plus two from your background."} Tap once for proficient, twice for expertise (double proficiency). <b>${count}</b> chosen.`)}
-      <div style="margin-top:8px">${SW_SKILLS.map(([k,l,ab])=>{ const p = n(D.skills?.[k]); return `<button class="rollrow" data-a="wzskill" data-k="${k}" style="${list.includes(k)&&!p?"border-left:3px solid var(--accent)":""}"><span><span class="rank rank${p?p+1:0}" style="min-width:26px">${p===2?"●●":p?"●":"○"}</span>${esc(l)} <span class="faint" style="font-size:11px">${ab.toUpperCase()}</span></span><span class="mod">${sgn(sd.skills[k])}</span></button>`; }).join("")}</div>`;
+    body = `${wzTip(`${cl.skillN?`${esc(cl.name)}: pick <b>${cl.skillN}</b> from the highlighted ones, plus <b>2</b> from your background${D.speciesKey==="human"?", plus <b>1</b> from Human Versatility"+(D.humanSkill?" (already added: "+esc((SW_SKILLS.find(x=>x[0]===D.humanSkill)||[])[1]||"")+")":""):" (and any your species gives)"}.`:"Pick your class skills plus two from your background."} Tap once for proficient, twice for expertise (double proficiency). <b>${count}</b> chosen.`)}
+      <div style="margin-top:8px">${SW_SKILLS.map(([k,l,ab])=>{ const p = swSkP(D,k); return `<button class="rollrow" data-a="wzskill" data-k="${k}" style="${list.includes(k)&&!p?"border-left:3px solid var(--accent)":""}"><span><span class="rank rank${p?p+1:0}" style="min-width:26px">${p===2?"●●":p?"●":"○"}</span>${esc(l)} <span class="faint" style="font-size:11px">${ab.toUpperCase()}</span></span><span class="mod">${sgn(sd.skills[k])}</span></button>`; }).join("")}</div>`;
   }
   if(key==="gear"){
     const ak = D.armor?.kind || "none";
@@ -3057,6 +3196,7 @@ function renderWizard(){
       ${ak!=="none"?`<div class="grid2">${wzLabel("Armor name", wzInput("armor.name", D.armor.name))}${wzLabel(`Base AC (${ak==="light"?"+ Dex":ak==="medium"?"+ Dex, max 2":"no Dex"})`, wzInput("armor.base", D.armor.base, 'inputmode="numeric" data-num="1"'))}</div>`:""}
       <div class="res" style="margin-top:8px"><div class="lbl">Shield generator</div>${wzStep("armor.shield", n(D.armor.shield), 0, 5)}</div>
       <div class="res"><div class="lbl">Other AC bonus</div>${wzStep("armor.misc", n(D.armor.misc), -5, 5)}</div>
+      ${swIsEng(D)?`<button class="btn small" style="width:100%;margin-top:10px" data-a="wzkit">⚙ Use the engineer starting kit</button>`:""}
       <div class="rankhead" style="margin-top:14px"><b style="font-size:13px">Weapons</b><span class="tagline">tap to add · edit later on Actions</span></div>
       <div class="flex wrap">${SW_WPN.map((w,i)=>`<button class="pill" data-a="wzwpn" data-i="${i}">+ ${esc(w.name)}</button>`).join("")}</div>
       ${D.weapons.map(w=>`<div class="cond" style="margin-top:6px;justify-content:space-between;border-radius:10px"><span>${esc(w.name)} · ${esc(w.dmg)} ${esc(w.dtype)}</span><button data-a="wzwpndel" data-id="${esc(w.id)}">✕</button></div>`).join("")}
@@ -3110,6 +3250,11 @@ document.addEventListener("input", ev => {
 document.addEventListener("change", ev => {
   const el = ev.target; if(!wz || !el.dataset || !el.dataset.wz) return;
   wzSet(wz.draft, el.dataset.wz, el.dataset.num ? n(el.value) : el.value);
+  if(el.dataset.wz === "speciesKey"){
+    const D = wz.draft, sp = SW_SPECIES[el.value];
+    if(sp){ D.species = sp.name; D.speedFt = sp.speed; if(!D.languages || D.languages==="Galactic Basic") D.languages = sp.langs; }
+    else if(D.species==="Human") D.species = "";
+  }
   if(el.dataset.wz === "classKey"){
     const cl = SW_CLASSES[el.value] || SW_CLASSES.other, D = wz.draft;
     D.hd = cl.hd; D.caster = { type: cl.cast, abil: cl.cast==="tech" ? "int" : "wischa", per: cl.per||0, extra:0, maxPL:0 };
@@ -3123,7 +3268,9 @@ function swSave(){
   const id = wz.editId || safeId("sw-" + slugify(D.name || "character") + "-" + Date.now().toString(36));
   D.id = id; D.updatedBuild = Date.now();
   const old = S.chars[id];
-  S.chars[id] = { ...(old||{}), char:D, track: swFreshTrack(D, old?.track, old?.char?.sw?.hpMax), updated:Date.now(), theme: old?.theme || S.defaultTheme || "hud" };
+  const tr = swFreshTrack(D, old?.track, old?.char?.sw?.hpMax);
+  if(D.startItems && D.startItems.length){ tr.customItems ||= []; for(const [name,type,qty,desc] of D.startItems){ const iid = "c" + Math.random().toString(36).slice(2,9); tr.customItems.push({id:iid, name, type, desc:desc||""}); tr.qty[iid] = qty||1; } D.startItems = []; }
+  S.chars[id] = { ...(old||{}), char:D, track: tr, updated:Date.now(), theme: old?.theme || S.defaultTheme || "hud" };
   S.active = id; const isNew = !wz.editId; wz = null; S.tab = "play";
   markDirty(id); render(); window.scrollTo(0,0);
   toast(isNew ? "Character created" : "Saved", "✦", esc(charName(S.chars[id])));
@@ -3188,9 +3335,67 @@ Object.assign(A, {
   wzpowdel(ds){ wz.draft.powers = wz.draft.powers.filter(p=>p.id!==ds.id); wzRender(); },
   wzhp(ds){ const D = wz.draft; D.hpMode = ds.v; if(ds.v==="manual" && !n(D.hpManual)) D.hpManual = D.sw.hpAuto; wzRender(); },
 
+  wzhumanasi(){ const D = wz.draft; const order = swIsEng(D) ? ["int","con","dex"] : [...SW_AB].sort((a,b)=>n(D.scores[b])-n(D.scores[a])).slice(0,3); for(const k of SW_AB) D.bonus[k] = 0; D.bonus[order[0]] = 2; D.bonus[order[1]] = 1; D.bonus[order[2]] = 1; wzRender(); },
+  wzasimode(ds){ const D = wz.draft; D.asi ||= {}; const a = D.asi[ds.lv] ||= {a:"",b:"",feat:""}; a.feat = ds.v ? (a.feat || "?") : ""; wzRender(); },
+  wzkit(){
+    const D = wz.draft;
+    D.armor = { kind:"light", base:11, shield:0, misc:0, name:"Combat suit" };
+    const have = new Set(D.weapons.map(w=>w.name));
+    for(const i of [2,0]) if(!have.has(SW_WPN[i].name)) D.weapons.push({ ...SW_WPN[i], id:"w"+Math.random().toString(36).slice(2,8), bonus:0 });
+    D.startItems = [["Tinker's implements","equipment",1,"Engineer tool kit"],["Wristpad","equipment",1,"Wrist computer — your tech focus until you have a modified weapon"],["Explorer's pack","backpack",1,""],["Power cell","ammo",2,"Blaster ammunition"]];
+    D.toolProfs = D.toolProfs || "Tinker's implements";
+    wzRender(); toast("Starting kit", "⚙", "Combat suit, vibrodagger, blaster pistol + gear");
+  },
+  swxdmg(ds){ const {char:c, track:t} = cur(); rollDamage(ds.l, ds.f, false); },
+  swclose(){
+    const {char:c, track:t} = cur(); const used = n(t.uses.potent);
+    if(used >= c.sw.potentMax) return toast("Close Call", "✕", "No Potent Aptitude left");
+    t.uses.potent = used + 1; const r = d(c.sw.potentDie);
+    pushLog("Close Call", "+" + r, `d${c.sw.potentDie} added to the missed attack · ${c.sw.potentMax-used-1} Potent Aptitude left`, "check");
+    markDirty(); render(); toast("Close Call", "+" + r, "Add it to your attack roll — did it hit now?");
+  },
+  swdefiant(){
+    const t = cur().track; if(n(t.uses.defiant)) return toast("Defiant", "✕", "Used — back after a rest");
+    t.uses.defiant = 1; const r = d(4); pushLog("Defiant", "+" + r, "d4 added to a check, attack or save", "check");
+    markDirty(); render(); toast("Defiant", "+" + r, "Add it to the roll");
+  },
+  swmwpick(ds){
+    const c = cur().char, i = n(ds.i), mw = swMW(c);
+    const list = c.weapons.filter(w=>["blaster","vibro"].includes(swKind(w)) && swWProf(c,w)[0] && !mw.some((m,j)=>j!==i && m.id===w.id));
+    showModal(`<h2>Modified weapon ${i+1}</h2><p class="muted" style="font-size:14px;margin-top:0">Over a long rest, pick a blaster or vibroweapon you're proficient with. It becomes yours alone and works as your tech focus.</p>
+      ${list.map(w=>`<button class="btn" style="width:100%;margin-bottom:8px;text-align:left" data-a="swmwset" data-i="${i}" data-id="${esc(w.id)}">⚔ ${esc(w.name)} <span class="tagline">${esc(w.dmg)} ${esc(w.dtype||"")}</span></button>`).join("") || `<p class="muted">No eligible weapons yet — add one on the Actions tab first.</p>`}
+      <div class="grid2"><button class="btn" data-a="swmwset" data-i="${i}" data-id="">None</button><button class="btn" data-a="close">Cancel</button></div>`);
+  },
+  swmwset(ds){
+    const {char:c, track:t} = cur(), mw = swMW(c), i = n(ds.i);
+    const was = mw[i]; mw[i] = { id: ds.id || "", mods: was && was.id === ds.id ? was.mods||[] : [], custom: was && was.id === ds.id ? was.custom||[] : [] };
+    if(t.infuse && t.infuse.id === ds.id) t.infuse = null;
+    swDerive(c); t.ptsUsed = Math.min(n(t.ptsUsed), c.sw.pts); markDirty(); closeModal(); render();
+  },
+  swmods(ds){
+    const c = cur().char, i = n(ds.i), m = swMW(c)[i] || {}, w = c.weapons.find(x=>x.id===m.id); if(!w) return;
+    const kind = swKind(w), on = new Set(m.mods||[]);
+    showModal(`<h2>Mods: ${esc(w.name)}</h2><p class="muted" style="font-size:13px;margin-top:0">${c.sw.modSlots} slots. The first ${c.sw.pb} mods across your weapons are free; each one after that costs 1 max tech point.</p>
+      <div style="max-height:52vh;overflow:auto">${ARMS_MODS.map(([k,nm,lv,req,needs,ds2])=>{
+        const why = lv > c.level ? `level ${lv}` : req && req!==kind ? (req==="blaster"?"blasters only":"vibroweapons only") : "";
+        return `<label class="res" style="align-items:flex-start;gap:10px;${why?"opacity:.45":""}"><input type="checkbox" class="modchk" value="${k}" ${on.has(k)?"checked":""} ${why?"disabled":""} style="margin-top:4px"><div class="lbl" style="flex:1">${esc(nm)}${needs?` <span class="tagline">needs ${esc(ARMS_MOD[needs][1])}</span>`:""}${why?` <span class="tagline">· ${why}</span>`:""}<small>${esc(ds2)}</small></div></label>`; }).join("")}</div>
+      <label class="muted" style="font-size:12px;display:block;margin-top:10px">Other mods from the book (one per line)<textarea id="mod-custom" class="rollin" style="width:100%;min-height:54px;margin-top:4px">${esc((m.custom||[]).join("\n"))}</textarea></label>
+      <div class="grid2" style="margin-top:12px"><button class="btn primary" data-a="swmodsave" data-i="${i}">Save</button><button class="btn" data-a="close">Cancel</button></div>`);
+  },
+  swmodsave(ds){
+    const {char:c, track:t} = cur(), i = n(ds.i), m = swMW(c)[i]; if(!m) return;
+    let mods = [...document.querySelectorAll(".modchk:checked")].map(x=>x.value);
+    const dropped = mods.filter(k=>ARMS_MOD[k][4] && !mods.includes(ARMS_MOD[k][4]));
+    mods = mods.filter(k=>!dropped.includes(k));
+    const custom = (document.getElementById("mod-custom").value||"").split("\n").map(x=>x.trim()).filter(Boolean);
+    if(mods.length + custom.length > c.sw.modSlots) return toast("Mods", "✕", `Only ${c.sw.modSlots} slots on this weapon`);
+    m.mods = mods; m.custom = custom; swDerive(c); t.ptsUsed = Math.min(n(t.ptsUsed), c.sw.pts);
+    markDirty(); closeModal(); render();
+    toast("Mods saved", mods.length + custom.length, dropped.length ? "Removed " + dropped.map(k=>ARMS_MOD[k][1]).join(", ") + " (needs another mod)" : c.sw.modPenalty ? `−${c.sw.modPenalty} max tech points` : "No tech point cost");
+  },
   /* ---- play ---- */
   swadv(ds){ swAdv = n(ds.v); render(); },
-  roll5(ds){ swRoll(ds.l, n(ds.m)); },
+  roll5(ds){ swRoll(ds.l, n(ds.m), {attack: !!ds.atk}); },
   swinsp(){ const t = cur().track; t.insp = !t.insp; markDirty(); render(); toast("Inspiration", t.insp?"★":"☆", t.insp?"You have inspiration":"Inspiration spent"); },
   swhurt(){
     const v = takeAmount(); if(!v) return toast("Damage", "—", "Type an amount first");
@@ -3288,7 +3493,7 @@ Object.assign(A, {
     const {char:c, track:t} = cur(); if(!swIsEng(c) || c.level < 2) return;
     showModal(`<h2>Infuse Item</h2><p class="muted" style="font-size:14px;margin-top:0">Pick one item to enhance until your next long rest.</p>
       <button class="btn" style="width:100%;margin-bottom:8px" data-a="swinfset" data-k="armor">🛡 ${esc(c.armor?.name||"Armor")} (+1 AC)</button>
-      ${c.weapons.map(w=>`<button class="btn" style="width:100%;margin-bottom:8px" data-a="swinfset" data-k="weapon" data-id="${esc(w.id)}">⚔ ${esc(w.name)} (+1 attack &amp; damage)</button>`).join("")}
+      ${c.weapons.filter(w=>!swModOf(c,w)).map(w=>`<button class="btn" style="width:100%;margin-bottom:8px" data-a="swinfset" data-k="weapon" data-id="${esc(w.id)}">⚔ ${esc(w.name)} (+1 attack &amp; damage)</button>`).join("")}
       <div class="grid2"><button class="btn" data-a="swinfset" data-k="">Nothing</button><button class="btn" data-a="close">Cancel</button></div>`);
   },
   swinfset(ds){ const t = cur().track; t.infuse = ds.k ? { kind: ds.k, id: ds.id || null } : null; markDirty(); closeModal(); render(); },
@@ -3302,16 +3507,19 @@ Object.assign(A, {
         <label class="muted" style="font-size:12px">Damage dice<input id="wp-dmg" class="rollin" placeholder="1d6" value="${esc(w?.dmg||"1d6")}" style="width:100%;margin-top:4px"></label>
         <label class="muted" style="font-size:12px">Damage type<input id="wp-type" class="rollin" placeholder="energy" value="${esc(w?.dtype||"energy")}" style="width:100%;margin-top:4px"></label>
         <label class="muted" style="font-size:12px">Uses<select id="wp-abil" class="rollin" style="width:100%;margin-top:4px">${[["dex","Dexterity (blasters)"],["str","Strength"],["fin","Finesse (best of both)"]].map(([k,l])=>`<option value="${k}" ${(w?.abil||"dex")===k?"selected":""}>${l}</option>`).join("")}</select></label>
-        <label class="muted" style="font-size:12px">Magic / mod bonus<input id="wp-bonus" class="rollin" inputmode="numeric" value="${n(w?.bonus)}" style="width:100%;margin-top:4px"></label>
+        <label class="muted" style="font-size:12px">Kind<select id="wp-kind" class="rollin" style="width:100%;margin-top:4px">${[["blaster","Blaster"],["vibro","Vibroweapon"],["other","Other"]].map(([k,l])=>`<option value="${k}" ${(w?swKind(w):"blaster")===k?"selected":""}>${l}</option>`).join("")}</select></label>
+        <label class="muted" style="font-size:12px">Category<select id="wp-cat" class="rollin" style="width:100%;margin-top:4px">${[["simple","Simple"],["martial","Martial"]].map(([k,l])=>`<option value="${k}" ${(w?.cat||"simple")===k?"selected":""}>${l}</option>`).join("")}</select></label>
+        <label class="muted" style="font-size:12px">Magic / other bonus<input id="wp-bonus" class="rollin" inputmode="numeric" value="${n(w?.bonus)}" style="width:100%;margin-top:4px"></label>
       </div>
       <input id="wp-props" class="rollin" style="width:100%;margin-top:8px" placeholder="Properties, range…" value="${esc(w?.props||"")}">
-      <label class="flex" style="margin:10px 0"><input type="checkbox" id="wp-prof" ${w?.prof===false?"":"checked"}> Proficient (adds +${c.sw.pb})</label>
+      <label class="muted" style="font-size:12px;display:block;margin:10px 0">Proficient (adds +${c.sw.pb} to hit)<select id="wp-prof" class="rollin" style="width:100%;margin-top:4px">${[["auto","Work it out for me"],["yes","Yes"],["no","No"]].map(([k,l])=>`<option value="${k}" ${(w?(w.profMode||(w.prof===false?"no":"auto")):"auto")===k?"selected":""}>${l}</option>`).join("")}</select></label>
+      ${w?`<p class="tagline" style="margin:-4px 2px 10px">Right now: ${swWProf(c,w)[0]?"proficient":"not proficient"} (${esc(swWProf(c,w)[1])})</p>`:""}
       <div class="grid${w?"3":"2"}"><button class="btn primary" data-a="swwpnsave" data-id="${esc(w?.id||"")}">Save</button>${w?`<button class="btn red" data-a="swwpndel" data-id="${esc(w.id)}">Remove</button>`:""}<button class="btn" data-a="close">Cancel</button></div>`);
   },
   swwpnsave(ds){
     const c = cur().char; const name = document.getElementById("wp-name").value.trim(); if(!name) return toast("Weapon", "—", "Give it a name");
     const body = { id: ds.id || ("w"+Date.now().toString(36)), name, dmg: document.getElementById("wp-dmg").value.trim() || "1", dtype: document.getElementById("wp-type").value.trim(),
-      abil: document.getElementById("wp-abil").value, bonus: n(parseInt(document.getElementById("wp-bonus").value,10)), props: document.getElementById("wp-props").value.trim(), prof: document.getElementById("wp-prof").checked };
+      abil: document.getElementById("wp-abil").value, bonus: n(parseInt(document.getElementById("wp-bonus").value,10)), props: document.getElementById("wp-props").value.trim(), kind: document.getElementById("wp-kind").value, cat: document.getElementById("wp-cat").value, profMode: document.getElementById("wp-prof").value };
     const i = c.weapons.findIndex(x=>x.id===body.id); if(i>=0) c.weapons[i] = body; else c.weapons.push(body);
     markDirty(); closeModal(); render();
   },
@@ -3378,8 +3586,8 @@ Object.assign(A, {
     markDirty(); closeModal(); render();
   }
 });
-for(const a of ["swnew","swedit","wzcancel","wzquit","wznext","wzback","wzgo","wzdone","wzstep","wzsave","wzmethod","wzskill","wzarmor","wzwpn","wzwpndel","wzcast","wzpowdel","wzhp","swadv","swinsp","swpow","swpowsave","swpowdel","swfeat","swfeatsave","swfeatdel","swwpn","swwpnsave","swwpndel","swcred","swcredsave","swconcend","swinfuse","swinfset"]) HD_SAFE.add(a);
-for(const a of ["roll5","swatk","swdmg","swcast","swcastat","swpdmg","swhd","swpotent","swdeath"]) HD_BODY.add(a);
+for(const a of ["wzhumanasi","wzasimode","wzkit","swmwpick","swmwset","swmods","swmodsave","swnew","swedit","wzcancel","wzquit","wznext","wzback","wzgo","wzdone","wzstep","wzsave","wzmethod","wzskill","wzarmor","wzwpn","wzwpndel","wzcast","wzpowdel","wzhp","swadv","swinsp","swpow","swpowsave","swpowdel","swfeat","swfeatsave","swfeatdel","swwpn","swwpnsave","swwpndel","swcred","swcredsave","swconcend","swinfuse","swinfset"]) HD_SAFE.add(a);
+for(const a of ["swxdmg","swclose","swdefiant","roll5","swatk","swdmg","swcast","swcastat","swpdmg","swhd","swpotent","swdeath"]) HD_BODY.add(a);
 
 /* ============ demo character (original) ============ */
 const DEMO = {

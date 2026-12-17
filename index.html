@@ -3224,6 +3224,7 @@ const SWL_FEATS = [
  ["Blushing Maiden / Maiden","The first time you gain Lust in an encounter, make a Persuasion check vs one creature that sees you; success: it gains 1 Lust."],
  ["Adaptive Body","After a sexual act on you, resist further Lust from that creature for the encounter (it needs a harder check)."],
  ["Brat","Bonus action, once per short rest: mouth off at a creature that can see you — Cha (Performance or Deception) vs its Wis save. Success: until the start of your next turn it has dis. on attacks against anyone but you, and you have adv. on your next check to escape its grapple. You have adv. on Wis saves vs Commanding Voice and similar orders.","sr"],
+ ["Brat","Bonus action, once per short rest: mouth off at a creature within 30 ft that can see or hear you. It makes a Wis save (DC 8 + prof + Cha) or, until the end of its next turn, has dis. on attacks against anyone but you and goes for you with grapples, teases or sexual acts if it can. If it does, you have adv. on your next escape or Cha check against it.","sr"],
  ["Commanding Voice","Bonus action, once per short rest: a one-word command; target makes a Wis save or must move closer or hesitate.","sr"]
 ];
 function swlOf(t){ return t.swl ||= {on:false, lust:0, level:"", feats:[], used:{}, firstFree:false}; }

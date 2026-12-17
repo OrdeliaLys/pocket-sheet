@@ -145,7 +145,7 @@ details.sp .desc{font-size:13px;color:var(--dim);padding:0 2px 12px;white-space:
 .nav button.on{color:var(--accent)}
 
 /* toast */
-.toast{position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);opacity:0;transition:.2s;z-index:40;background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:10px 16px;min-width:220px;max-width:92vw;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.5);pointer-events:none}
+.toast{position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);opacity:0;transition:.2s;z-index:55;background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:10px 16px;min-width:220px;max-width:92vw;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.5);pointer-events:none}
 .toast.show{opacity:1;transform:translateX(-50%)}
 .toast .t{font-size:12px;color:var(--dim)}
 .toast .v{font-size:28px;font-weight:700}
@@ -3446,7 +3446,7 @@ Object.assign(A, {
     D.toolProfs = D.toolProfs || "Tinker's implements";
     wzRender(); toast("Starting kit", "⚙", "Combat suit, vibrodagger, blaster pistol + gear");
   },
-  swxdmg(ds){ const {char:c, track:t} = cur(); rollDamage(ds.l, ds.f, false); },
+  swxdmg(ds){ if(ds.close) closeModal(); rollDamage(ds.l, ds.f, false); },
   swclose(){
     const {char:c, track:t} = cur(); const used = n(t.uses.potent);
     if(used >= c.sw.potentMax) return toast("Close Call", "✕", "No Potent Aptitude left");
@@ -3682,7 +3682,7 @@ Object.assign(A, {
     const res = swRoll("Tracer Bolt (tech attack)", c.sw.atk, {attack:true});
     const nd = 4 + (L-1);
     setTimeout(()=>showModal(`<h2>Tracer Bolt</h2><p class="muted" style="font-size:14px;margin-top:0">Tech attack <b style="color:var(--text)">${res.tot}</b>${res.crit?" — critical!":""}. On a hit the next attack against it has advantage.</p>
-      <div class="grid2"><button class="btn red" data-a="swxdmg" data-f="${nd}d6" data-l="Tracer Bolt (energy)">Hit: ${nd}d6</button><button class="btn red" data-a="swxdmg" data-f="${nd*2}d6" data-l="Tracer Bolt — critical (energy)">Crit: ${nd*2}d6</button></div>
+      <div class="grid2"><button class="btn red" data-a="swxdmg" data-close="1" data-f="${nd}d6" data-l="Tracer Bolt (energy)">Hit: ${nd}d6</button><button class="btn red" data-a="swxdmg" data-close="1" data-f="${nd*2}d6" data-l="Tracer Bolt — critical (energy)">Crit: ${nd*2}d6</button></div>
       <button class="btn small" style="width:100%;margin-top:8px" data-a="close">Missed</button>`), 450);
   },
   swcastat(ds){

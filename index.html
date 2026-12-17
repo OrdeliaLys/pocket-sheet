@@ -1292,7 +1292,7 @@ function pushLog(label, total, detail, kind, nat){
 let evCtx = null;              // set by an action just before markDirty() to give the update a heading
 const evSnap = {};             // last seen state per character
 let hpPend = null;
-function shouldPostEvent(){ const d = dsc(); return !inClaude() && !!d.url && d.mode !== "off" && d.events !== false; }
+function shouldPostEvent(){ const d = dsc(); return !inClaude() && !!d.url && d.enabled !== false && d.mode !== "off" && d.events !== false; }
 function evSnapOf(e){ const t = e.track, cb = cbOf(t); return { hp:n(t.hp), temp:n(t.temp), dying:n(t.dying), pan:cb.pan, stance:cb.stance, zenith:!!cb.zenith, tog:{...cb.tog}, sub:{...cb.sub} }; }
 function lightish(o, label){ return /light|lit|torch|glow|lamp|lantern/i.test(o + " " + label); }
 function watchEvents(id){
@@ -1353,7 +1353,7 @@ function inClaude(){ return !!window.claude || /(^|\.)claude\.(ai|site)$|claudeu
 function dsc(){ return S.discord ||= { url:"", mode:"rolls", skipLust:true, thumb:true }; }
 const LUST_RE = /resist climax|cool head|tease|strip|mount|lingering|climax|lust/i;
 function shouldPost(e){
-  const d = dsc(); if(inClaude() || !d.url || d.mode==="off") return false;
+  const d = dsc(); if(inClaude() || !d.url || d.enabled === false || d.mode==="off") return false;
   if(d.skipLust && LUST_RE.test(e.label)) return false;
   if(d.mode==="all") return true;
   if(d.mode==="rolls") return e.kind==="check" || e.kind==="damage";
@@ -1432,13 +1432,16 @@ function renderDiscord(){
   const d = dsc(), blocked = inClaude();
   return `<div class="card"><h3>Discord <span class="x">${blocked?"self-hosted copy only":d.url?"connected":"not set up"}</span></h3>
     ${blocked?`<p class="muted" style="font-size:13px;margin:0">claude.ai doesn't let pages contact other websites, so rolls can only be posted from the self-hosted copy of Pocket Sheet.</p>`:`
+    <div class="res" style="margin-bottom:6px"><div class="lbl">Post to Discord<small>${d.enabled===false?"Off — nothing is sent (except when you tap Post on an export)":"On — use the settings below to choose what"}</small></div><button class="switch ${d.enabled!==false?"on":""}" data-a="dmaster" role="switch" aria-checked="${d.enabled!==false}" aria-label="Post to Discord"><i></i></button></div>
+    <div ${d.enabled===false?'style="opacity:.45;pointer-events:none"':""}>
     <label class="muted" style="font-size:12px">Webhook link<input id="dhook" class="rollin" type="password" autocomplete="off" placeholder="https://discord.com/api/webhooks/…" value="${esc(d.url)}" style="width:100%;margin-top:4px"></label>
     <div class="seg" style="grid-template-columns:repeat(4,1fr);margin-top:10px">${[["off","Off"],["checks","Checks"],["rolls","Checks + dmg"],["all","Everything"]].map(([k,l])=>`<button class="${d.mode===k?"on":""}" data-a="dmode" data-v="${k}">${l}</button>`).join("")}</div>
     <div class="res"><div class="lbl">Compact messages<small>One short line per roll or action, grouped together. Off = bigger cards with the portrait.</small></div><button class="switch ${d.style!=="cards"?"on":""}" data-a="dstyle" role="switch" aria-checked="${d.style!=="cards"}" aria-label="Compact messages"><i></i></button></div>
-    <div class="res"><div class="lbl">Post what I do<small>HP changes, turns, panache, stances, spells cast, lights and toggles</small></div><button class="switch ${d.events!==false?"on":""}" data-a="dflag" data-k="events" role="switch" aria-checked="${d.events!==false}" aria-label="Post what I do"><i></i></button></div>
+    <div class="res"><div class="lbl">Post what I do<small>HP changes, turns, rests, powers and spells cast, toggles — dice rolls follow the buttons above</small></div><button class="switch ${d.events!==false?"on":""}" data-a="dflag" data-k="events" role="switch" aria-checked="${d.events!==false}" aria-label="Post what I do"><i></i></button></div>
     <div class="res"><div class="lbl">Skip Lust-tab rolls<small>Keep overlay rolls and Lust-tab damage off the channel</small></div><button class="switch ${d.skipLust?"on":""}" data-a="dflag" data-k="skipLust" role="switch" aria-checked="${d.skipLust}" aria-label="Skip Lust rolls"><i></i></button></div>
     <div class="res" ${d.style!=="cards"?'style="opacity:.45"':""}><div class="lbl">Attach portrait<small>Card style only</small></div><button class="switch ${d.thumb?"on":""}" data-a="dflag" data-k="thumb" role="switch" aria-checked="${d.thumb}" aria-label="Attach portrait"><i></i></button></div>
     <div class="grid2" style="margin-top:6px"><button class="btn small" data-a="dsave">Save link</button><button class="btn small" data-a="dtest">Send test message</button></div>
+    </div>
     <p class="faint" style="font-size:11px;margin:8px 0 0">Treat the webhook link like a password: anyone who has it can post in that channel. Tap ↗ on any roll below to post it by hand.</p>`}
   </div>`;
 }
@@ -1579,7 +1582,7 @@ function applyCondFx(){
 
 /* ============ conditions that hinder the app ============ */
 // Never blocked: navigation, menus, closing dialogs, and anything that removes or edits conditions.
-const HD_SAFE = new Set(["menu","close","tab","cdel","cstep","cadd","cpick","ctoggle","cfxtoggle","hdtoggle","editnames","rename","dorename","theme","settheme","ovtoggle","maelenable","portrait","pickportrait","rmportrait","poptoggle","backup","restore","dorestore","copybk","import","demo","delchar","dodel","resetchar","doreset","notyet","decoy"]);
+const HD_SAFE = new Set(["dmaster","menu","close","tab","cdel","cstep","cadd","cpick","ctoggle","cfxtoggle","hdtoggle","editnames","rename","dorename","theme","settheme","ovtoggle","maelenable","portrait","pickportrait","rmportrait","poptoggle","backup","restore","dorestore","copybk","import","demo","delchar","dodel","resetchar","doreset","notyet","decoy"]);
 // Physical actions a paralyzed / petrified / unconscious character can't take.
 const HD_BODY = new Set(["cast","roll","dmgroll","prep","slot","innate","use","qty","expel","croll","quick","raise","refocus","coolhead","maeltoggle","shield"]);
 let tranceLock = false, decoyTimer = null;
@@ -2298,7 +2301,14 @@ const A = {
     dsc().url = v; saveLocal(); render(); toast("Discord", v?"✓":"—", v?"Webhook saved":"Webhook removed");
   },
   dstyle(){ const d = dsc(); d.style = d.style === "cards" ? "compact" : "cards"; saveLocal(); render(); },
-  dmode(ds){ dsc().mode = ds.v; saveLocal(); render(); },
+  dmode(ds){ dsc().mode = ds.v; if(ds.v==="off" && dBatch){ clearTimeout(dBatch.timer); dBatch.resolve(false); dBatch = null; } saveLocal(); render(); },
+  dmaster(){
+    const d = dsc(); d.enabled = d.enabled === false;
+    if(!d.enabled && dBatch){ clearTimeout(dBatch.timer); dBatch.resolve(false); dBatch = null; }   // drop anything still waiting to be sent
+    if(!d.enabled && hpPend){ clearTimeout(hpPend.timer); hpPend = null; }
+    saveLocal(); const inMenu = !!document.getElementById("ovl"); closeModal(); render();
+    toast("Discord", d.enabled ? "📣" : "🔕", d.enabled ? "Posting is on" : "Nothing will be posted");
+  },
   dflag(ds){ const d = dsc(); d[ds.k] = !(d[ds.k] ?? (ds.k==="events")); saveLocal(); render();
     if(document.getElementById("ovl")){ closeModal(); toast("Discord", d.events!==false?"📣":"🔕", d.events!==false?"Posting what you do":"Not posting what you do"); } },
   async dtest(){ A.dsave(); if(!dsc().url) return; const ok = await postDiscord({label:"test", total:"", detail:"", at:Date.now(), kind:"other"}, {test:true}); if(ok) toast("Discord", "✓", "Test message sent"); },
@@ -2568,7 +2578,7 @@ const A = {
     const c = cur()?.char;
     showModal(`<h2>Menu</h2><div class="menu">
       <button class="btn" data-a="editnames">✎ Rename mode: <b>${S.editNames?"On":"Off"}</b></button>
-      ${!inClaude() && dsc().url ? `<button class="btn" data-a="dflag" data-k="events">📣 Post what I do to Discord: <b>${dsc().events!==false?"On":"Off"}</b></button>` : ""}
+      ${!inClaude() && dsc().url ? `<button class="btn" data-a="dmaster">📣 Post to Discord: <b>${dsc().enabled!==false?"On":"Off"}</b></button>` : ""}
       <button class="btn" data-a="theme">🎨 Theme: ${esc(THEMES[themeKey()].name)}</button>
       <button class="btn" data-a="import">⬆ Import or update a character</button>
       <button class="btn" data-a="swnew">✦ New Star Wars 5e character</button>

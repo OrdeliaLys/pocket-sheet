@@ -781,6 +781,7 @@ function importObject(obj){
   const list = Array.isArray(obj) ? obj : [obj];
   const names = [];
   for(const raw of list){
+    if(raw && raw.format === "sw5e-pocket-patch"){ names.push(swApplyPatch(raw)); continue; }
     if(raw && raw.format === "pf2e-pocket-backup" && raw.chars){
       for(const [id,e] of Object.entries(raw.chars)){ S.chars[id] = e; markDirty(id); names.push(e.char?.name || id); S.active = id; }
       continue;
@@ -807,7 +808,7 @@ document.getElementById("file").addEventListener("change", async ev => {
   }
   closeModal(); render();
   if(errs.length) showModal(`<h2>Import problem</h2><p class="muted">${errs.map(esc).join("<br><br>")}</p><button class="btn" data-a="close" style="width:100%">OK</button>`);
-  else if(got.length) toast("Imported", got.join(", "), "");
+  else if(got.length) toast("Imported", "✓", esc(got.join(", ")));
 });
 
 
@@ -2663,8 +2664,8 @@ const SW_CONDS = [["blinded"],["charmed"],["deafened"],["exhaustion",1],["fright
 VALUED.add("exhaustion");
 const SW_ARMOR = { none:["No armor",10,99], light:["Light armor",11,99], medium:["Medium armor",14,2], heavy:["Heavy armor",16,0] };
 const SW_WPN = [
-  {name:"Blaster pistol", dmg:"1d6", dtype:"energy", abil:"dex", kind:"blaster", cat:"simple", props:"Range 40/160 · reload"},
-  {name:"Hold-out", dmg:"1d4", dtype:"energy", abil:"dex", kind:"blaster", cat:"simple", props:"Range 30/120 · hidden, light"},
+  {name:"Blaster pistol", dmg:"1d6", dtype:"energy", abil:"dex", kind:"blaster", cat:"simple", props:"Power cell (range 50/200), reload 16"},
+  {name:"Blaster carbine", dmg:"1d6", dtype:"energy", abil:"dex", kind:"blaster", cat:"simple", props:"Power cell (range 70/280), reload 16, two-handed"},
   {name:"Vibrodagger", dmg:"1d4", dtype:"kinetic", abil:"fin", kind:"vibro", cat:"simple", props:"Finesse, light, thrown 20/60"},
   {name:"Vibrostaff", dmg:"1d6", dtype:"kinetic", abil:"str", kind:"vibro", cat:"simple", props:"Versatile (1d8)"},
   {name:"Unarmed strike", dmg:"1", dtype:"kinetic", abil:"str", kind:"other", cat:"simple", props:""}
@@ -2831,7 +2832,9 @@ function swWpn(c,t,w){
   const dmg = String(w.dmg||"1").trim() + (flat ? (flat>0?" + ":" − ") + Math.abs(flat) : "");
   return { hit, dmg, inf, prof, profWhy, mw, mods, mHit, mDmg,
     strike: mw ? (L>=17 ? 3 : L>=11 ? 2 : L>=6 ? 1 : 0) : 0,
-    booming: mods.has("booming") && L>=5, jagged: mods.has("jagged") };
+    booming: mods.has("booming") && L>=5, jagged: mods.has("jagged"),
+    strReq: n(w.strReq), bipodOn: !!(w.bipod && t.bipod && t.bipod[w.id]),
+    strOK: !n(w.strReq) || swScore(c,"str") >= n(w.strReq) || !!(w.bipod && t.bipod && t.bipod[w.id]) };
 }
 function swCrit(f){ return String(f).replace(/(\d*)d(\d+)/gi, (_,c,s)=>`${(n(c,1)||1)*2}d${s}`); }
 
@@ -2843,7 +2846,9 @@ function swAdvBar(){
 function swRoll(label, mod, opts){
   opts = opts || {};
   const a = d(20), b = d(20); let r = a, how = `d20 ${a}`;
-  if(swAdv){ r = swAdv>0 ? Math.max(a,b) : Math.min(a,b); how = `${swAdv>0?"adv":"dis"} [${a}, ${b}]`; }
+  const mode = opts.forceDis ? (swAdv > 0 ? 0 : -1) : swAdv;
+  if(mode){ r = mode>0 ? Math.max(a,b) : Math.min(a,b); how = `${mode>0?"adv":"dis"} [${a}, ${b}]`; }
+  if(opts.forceDis) how += swAdv > 0 ? " (adv cancelled by " + opts.forceDis + ")" : " (" + opts.forceDis + ")";
   const tot = r + n(mod);
   const crit = opts.attack && r >= (opts.critOn||20);
   const cls = r===20 ? "nat20" : r===1 ? "nat1" : "";
@@ -2960,6 +2965,8 @@ function swActions(c,t){
     return `<div class="card strike" style="margin-top:10px${r.mw?";border-color:color-mix(in srgb,var(--accent) 45%,var(--line))":""}">
       <h4 class="flex">${badge("wpn:"+w.id, w.dtype==="energy"?"bolt":"", "weapon", "weapon")}<span>${RN("wpn:"+w.id, w.name)}</span>${r.inf?` <span class="tagline" style="color:var(--accent)">infused +1</span>`:""}</h4>
       <div class="traits">${tags.map(x=>`<span class="trait">${esc(x)}</span>`).join("")}</div>
+      ${!r.strOK?`<p class="tagline" style="color:var(--hp);margin:6px 0 0">Strength ${r.strReq} needed (you have ${swScore(c,"str")}) — attacks roll with disadvantage${w.bipod?" unless the bipod is deployed":""}</p>`:""}
+      ${w.bipod?`<div class="res" style="margin-top:4px"><div class="lbl">Bipod<small>${r.bipodOn?"Deployed — you're prone, speed 0. Disadvantage on targets within 30 ft.":"Action to deploy (you go prone) · ignores the Strength requirement"}</small></div><button class="switch ${r.bipodOn?"on":""}" data-a="swbipod" data-id="${esc(w.id)}" role="switch" aria-checked="${r.bipodOn}" aria-label="Bipod"><i></i></button></div>`:""}
       ${!r.prof?`<p class="tagline" style="color:var(--hp);margin:6px 0 0">Not proficient — no +${c.sw.pb} to hit${swIsEng(c)&&!swArms(c)&&(w.cat==="martial")?" (Armstech gives martial weapons at 3rd level)":""}</p>`:""}
       ${r.mHit||r.mDmg?`<p class="tagline" style="color:var(--accent);margin:6px 0 0">Mods: ${[r.mHit?`+${r.mHit} to hit`:"", r.mDmg?`+${r.mDmg} damage`:""].filter(Boolean).join(", ")} included</p>`:""}
       <div class="grid3" style="margin-top:8px">
@@ -3289,6 +3296,27 @@ function swPowerModal(p){
     <textarea id="pw-desc" class="rollin" style="width:100%;min-height:80px" placeholder="What it does, in a line or two">${esc(p?.desc||"")}</textarea>
     <div class="grid${p?"3":"2"}" style="margin-top:12px"><button class="btn primary" data-a="swpowsave" data-id="${esc(p?.id||"")}">Save</button>${p?`<button class="btn red" data-a="swpowdel" data-id="${esc(p.id)}">Remove</button>`:""}<button class="btn" data-a="close">Cancel</button></div>`);
 }
+// An update file: finds an SW5e character by name and adds gear / changes the build
+function swApplyPatch(P){
+  const want = String(P.character||"").trim().toLowerCase();
+  const e = Object.values(S.chars).find(x=>isSW(x) && (charName(x).trim().toLowerCase()===want || String(x.char.name||"").trim().toLowerCase()===want));
+  if(!e) throw new Error(`There's no Star Wars 5e character called “${P.character}” in Pocket Sheet yet. Check the spelling, or create the character first.`);
+  const c = e.char, t = e.track, oldMax = c.sw?.hpMax;
+  if(P.scores) c.scores = { ...c.scores, ...P.scores };
+  if(P.bonus) c.bonus = { str:0,dex:0,con:0,int:0,wis:0,cha:0, ...P.bonus };
+  if(P.method) c.method = P.method;
+  if(P.humanWeapon !== undefined) c.humanWeapon = P.humanWeapon;
+  if(P.armor) c.armor = { ...c.armor, ...P.armor };
+  for(const w of (P.weapons||[])){ const i = c.weapons.findIndex(x=>x.name.toLowerCase()===w.name.toLowerCase()); const body = { bonus:0, profMode:"auto", ...w, id: i>=0 ? c.weapons[i].id : "w"+Math.random().toString(36).slice(2,9) }; if(i>=0) c.weapons[i] = body; else c.weapons.push(body); }
+  t.customItems ||= [];
+  for(const [name,type,qty,desc] of (P.items||[])){ const ex = t.customItems.find(x=>x.name.toLowerCase()===name.toLowerCase()); if(ex){ t.qty[ex.id] = n(qty,1); continue; } const id = "c"+Math.random().toString(36).slice(2,9); t.customItems.push({id, name, type, desc:desc||""}); t.qty[id] = n(qty,1); }
+  if(P.credits !== undefined) t.credits = n(P.credits);
+  if(P.note) t.notes = (t.notes ? t.notes + "\n\n" : "") + P.note;
+  swDerive(c); const grew = Math.max(0, c.sw.hpMax - n(oldMax, c.sw.hpMax)); t.hp = Math.max(0, Math.min(c.sw.hpMax, t.hp + grew));
+  t.ptsUsed = Math.min(n(t.ptsUsed), c.sw.pts);
+  S.active = c.id; S.tab = "attacks"; markDirty(c.id);
+  return charName(e) + " updated";
+}
 function swTarget(){ return wz ? wz.draft : cur().char; }
 function swAfterBuildChange(){ if(wz){ closeModal(); wzRender(); return; } const e = cur(); swDerive(e.char); e.track = swFreshTrack(e.char, e.track); markDirty(); closeModal(); render(); }
 function swLongRestUses(c,t, short){
@@ -3497,7 +3525,8 @@ Object.assign(A, {
       <div class="grid2"><button class="btn" data-a="swinfset" data-k="">Nothing</button><button class="btn" data-a="close">Cancel</button></div>`);
   },
   swinfset(ds){ const t = cur().track; t.infuse = ds.k ? { kind: ds.k, id: ds.id || null } : null; markDirty(); closeModal(); render(); },
-  swatk(ds){ const {char:c, track:t} = cur(); const w = c.weapons.find(x=>x.id===ds.id); if(!w) return; swRoll(NM("wpn:"+w.id, w.name) + " attack", swWpn(c,t,w).hit, {attack:true}); },
+  swatk(ds){ const {char:c, track:t} = cur(); const w = c.weapons.find(x=>x.id===ds.id); if(!w) return; const r = swWpn(c,t,w); swRoll(NM("wpn:"+w.id, w.name) + " attack", r.hit, {attack:true, forceDis: r.strOK ? "" : "Str " + r.strReq + " needed"}); },
+  swbipod(ds){ const t = cur().track; t.bipod ||= {}; t.bipod[ds.id] = !t.bipod[ds.id]; markDirty(); render(); toast("Bipod", t.bipod[ds.id] ? "⟂" : "—", t.bipod[ds.id] ? "Deployed: prone, speed 0, Strength requirement ignored" : "Packed up"); },
   swdmg(ds){ const {char:c, track:t} = cur(); const w = c.weapons.find(x=>x.id===ds.id); if(!w) return; const f = swWpn(c,t,w).dmg; rollDamage(NM("wpn:"+w.id, w.name) + (ds.crit ? " — critical" : " damage") + (w.dtype ? ` (${w.dtype})` : ""), ds.crit ? swCrit(f) : f, false); },
   swwpn(ds){
     const {char:c} = cur(); const w = ds && ds.id ? c.weapons.find(x=>x.id===ds.id) : null;
@@ -3512,6 +3541,8 @@ Object.assign(A, {
         <label class="muted" style="font-size:12px">Magic / other bonus<input id="wp-bonus" class="rollin" inputmode="numeric" value="${n(w?.bonus)}" style="width:100%;margin-top:4px"></label>
       </div>
       <input id="wp-props" class="rollin" style="width:100%;margin-top:8px" placeholder="Properties, range…" value="${esc(w?.props||"")}">
+      <div class="grid2" style="margin-top:8px"><label class="muted" style="font-size:12px">Strength requirement (0 = none)<input id="wp-str" class="rollin" inputmode="numeric" value="${n(w?.strReq)}" style="width:100%;margin-top:4px"></label>
+        <label class="flex" style="font-size:13px;margin-top:18px"><input type="checkbox" id="wp-bipod" ${w?.bipod?"checked":""}> Has a bipod</label></div>
       <label class="muted" style="font-size:12px;display:block;margin:10px 0">Proficient (adds +${c.sw.pb} to hit)<select id="wp-prof" class="rollin" style="width:100%;margin-top:4px">${[["auto","Work it out for me"],["yes","Yes"],["no","No"]].map(([k,l])=>`<option value="${k}" ${(w?(w.profMode||(w.prof===false?"no":"auto")):"auto")===k?"selected":""}>${l}</option>`).join("")}</select></label>
       ${w?`<p class="tagline" style="margin:-4px 2px 10px">Right now: ${swWProf(c,w)[0]?"proficient":"not proficient"} (${esc(swWProf(c,w)[1])})</p>`:""}
       <div class="grid${w?"3":"2"}"><button class="btn primary" data-a="swwpnsave" data-id="${esc(w?.id||"")}">Save</button>${w?`<button class="btn red" data-a="swwpndel" data-id="${esc(w.id)}">Remove</button>`:""}<button class="btn" data-a="close">Cancel</button></div>`);
@@ -3519,7 +3550,7 @@ Object.assign(A, {
   swwpnsave(ds){
     const c = cur().char; const name = document.getElementById("wp-name").value.trim(); if(!name) return toast("Weapon", "—", "Give it a name");
     const body = { id: ds.id || ("w"+Date.now().toString(36)), name, dmg: document.getElementById("wp-dmg").value.trim() || "1", dtype: document.getElementById("wp-type").value.trim(),
-      abil: document.getElementById("wp-abil").value, bonus: n(parseInt(document.getElementById("wp-bonus").value,10)), props: document.getElementById("wp-props").value.trim(), kind: document.getElementById("wp-kind").value, cat: document.getElementById("wp-cat").value, profMode: document.getElementById("wp-prof").value };
+      abil: document.getElementById("wp-abil").value, bonus: n(parseInt(document.getElementById("wp-bonus").value,10)), props: document.getElementById("wp-props").value.trim(), kind: document.getElementById("wp-kind").value, cat: document.getElementById("wp-cat").value, profMode: document.getElementById("wp-prof").value, strReq: Math.max(0, parseInt(document.getElementById("wp-str").value,10)||0), bipod: document.getElementById("wp-bipod").checked };
     const i = c.weapons.findIndex(x=>x.id===body.id); if(i>=0) c.weapons[i] = body; else c.weapons.push(body);
     markDirty(); closeModal(); render();
   },
@@ -3587,7 +3618,7 @@ Object.assign(A, {
   }
 });
 for(const a of ["wzhumanasi","wzasimode","wzkit","swmwpick","swmwset","swmods","swmodsave","swnew","swedit","wzcancel","wzquit","wznext","wzback","wzgo","wzdone","wzstep","wzsave","wzmethod","wzskill","wzarmor","wzwpn","wzwpndel","wzcast","wzpowdel","wzhp","swadv","swinsp","swpow","swpowsave","swpowdel","swfeat","swfeatsave","swfeatdel","swwpn","swwpnsave","swwpndel","swcred","swcredsave","swconcend","swinfuse","swinfset"]) HD_SAFE.add(a);
-for(const a of ["swxdmg","swclose","swdefiant","roll5","swatk","swdmg","swcast","swcastat","swpdmg","swhd","swpotent","swdeath"]) HD_BODY.add(a);
+for(const a of ["swbipod","swxdmg","swclose","swdefiant","roll5","swatk","swdmg","swcast","swcastat","swpdmg","swhd","swpotent","swdeath"]) HD_BODY.add(a);
 
 /* ============ demo character (original) ============ */
 const DEMO = {

@@ -2781,6 +2781,16 @@ const SW_PCAT = Object.fromEntries(SW_POWER_CAT.map(x=>[x.key,x]));
 function swShotDice(L){ return L>=17 ? 3 : L>=11 ? 2 : L>=5 ? 1 : 0; }
 function swLockOn(t){ return !!(t.conc && t.concKey === "targetlock"); }
 function swCatPower(key){ const x = SW_PCAT[key]; return x ? { id:"p"+Math.random().toString(36).slice(2,9), key, name:x.name, level:x.level, time:x.time, range:x.range, dur:x.dur, conc:!!x.conc, desc:x.desc, dmg:x.dmg||"" } : null; }
+/* feats you can add from a list, with automation */
+const SW_STYLES = {
+  sharpshooter: { name:"Sharpshooter Style", desc:"Bonus action: mark a target you can see more than 30 ft away. If it moves at least 5 ft before the start of your next turn, it provokes an opportunity attack from you, and you can make it as a ranged attack with a blaster.\nYour ranged weapon attacks against targets more than 30 ft away reduce cover by one step (¾ → ½, ½ → ¼) and ignore ¼ cover entirely.\nGrabbing a two-handed weapon you hold in one hand with your other hand no longer needs your object interaction." }
+};
+const SW_FEAT_CAT = {
+  fstylist: { name:"Fighting Stylist", abil:["str","dex","con"], style:true, desc:"Increase Strength, Dexterity or Constitution by 1 (max 20) and pick a fighting style. You can take this feat more than once." }
+};
+function swFeatName(f){ const x = SW_FEAT_CAT[f.key]; if(!x) return f.name || "Feat"; return x.name + (f.style && SW_STYLES[f.style] ? " (" + SW_STYLES[f.style].name.replace(/ Style$/,"") + ")" : ""); }
+function swHasStyle(c, k){ return (c.feats||[]).some(f=>f.style===k); }
+function swFeatAbil(c){ const out = {}; for(const f of (c.feats||[])) if(SW_AB.includes(f.abil)) out[f.abil] = (out[f.abil]||0) + 1; return out; }
 const SW_TABS = [["play","❤","Play"],["stats","◈","Stats"],["attacks","⚔","Actions"],["spells","✦","Powers"],["features","❖","Features"],["gear","⛁","Gear"],["more","☰","More"]];
 
 function isSW(e){ return !!(e && e.char && e.char.system === "sw5e"); }
@@ -2792,7 +2802,7 @@ function swIsEng(c){ return c.classKey === "engineer"; }
 function swASI(c){ const out = {}; for(const lv of ASI_LV){ if(lv > n(c.level,1)) continue; const a = c.asi?.[lv]; if(!a || a.feat) continue; for(const k of [a.a, a.b]) if(SW_AB.includes(k)) out[k] = (out[k]||0) + 1; } return out; }
 function swScore(c,k){
   const base = n(c.scores?.[k],10) + n(c.bonus?.[k]);
-  const add = n(swASI(c)[k]), master = swIsEng(c) && n(c.level,1) >= 20 && (k==="con"||k==="int") ? 2 : 0;
+  const add = n(swASI(c)[k]) + n(swFeatAbil(c)[k]), master = swIsEng(c) && n(c.level,1) >= 20 && (k==="con"||k==="int") ? 2 : 0;
   if(!add && !master) return base;
   return Math.max(base, Math.min(20 + master, base + add + master));
 }
@@ -2840,7 +2850,7 @@ function swDerive(c){
   for(const k of ["feats","toggles","spellcasting","limited","strikes","skillsList","conditions","effects","consumables"]) if(!Array.isArray(c[k])) c[k] = [];
   c.inventory = []; c.focus = {value:0,max:0}; c.hero = {value:0,max:1}; c.dying = {value:0,max:3};
   c.saves = {}; c.perception = { mod: d.skills.perception, rank:0 };
-  c.weapons ||= []; c.powers ||= []; c.featList ||= [];
+  c.weapons ||= []; c.powers ||= []; c.featList ||= []; c.feats ||= [];
   return c;
 }
 function swNewDraft(){
@@ -3017,6 +3027,13 @@ function swActions(c,t){
     if(boltP) h += `<div class="res"><div class="lbl">Tracer Bolt<small>Action · 2+ points · tech attack ${sgn(c.sw.atk)}, 4d6 energy, next attack on it has advantage</small></div><button class="pill on" data-a="swcast" data-id="${esc(boltP.id)}" ${ptsLeft<2?"disabled style='opacity:.45'":""}>Fire</button></div>`;
     h += `</div>`;
   }
+  if(swHasStyle(c,"sharpshooter")){
+    const blasters = c.weapons.filter(w=>swKind(w)==="blaster");
+    h += `<div class="card" style="margin-top:10px"><h3>Sharpshooter Style${t.ssMark?" ◉":""} <span class="x">fighting style</span></h3>
+      <div class="res"><div class="lbl">${t.ssMark?"Target marked":"Mark a target"}<small>${t.ssMark?"If it moves 5+ ft before your next turn, it provokes — shoot it with your reaction":"Bonus action · one you can see more than 30 ft away"}</small></div>${t.ssMark?`<button class="pill" data-a="swssclear">Turn starts</button>`:`<button class="pill on" data-a="swssmark">Mark</button>`}</div>
+      ${t.ssMark?(blasters.length?`<div style="display:grid;gap:6px;margin:6px 0 2px">${blasters.map(w=>{ const r = swWpn(c,t,w); return `<button class="btn red small" data-a="swssshot" data-id="${esc(w.id)}">It moved! Shoot: ${esc(NM("wpn:"+w.id, w.name))} ${sgn(r.hit)}<br><small class="tagline">opportunity attack · uses your reaction</small></button>`; }).join("")}</div>`:`<p class="tagline" style="margin:4px 0">Add a blaster to shoot the mark.</p>`):""}
+      <p class="tagline" style="margin:6px 2px 0">Beyond 30 ft your shots drop cover one step: ¾ → ½, ½ → ¼, and ¼ is ignored.${c.weapons.some(w=>/two-handed/i.test(w.props||""))?" Re-gripping a two-handed weapon is free.":""}</p></div>`;
+  }
   h += c.weapons.map(w=>{
     const r = swWpn(c,t,w);
     const tags = [r.mw ? "modified" : "", swKind(w)==="other" ? "" : (w.cat||"simple") + " " + (swKind(w)==="vibro" ? "vibroweapon" : "blaster"), w.dtype, w.props].filter(Boolean);
@@ -3115,6 +3132,10 @@ function swFeatures(c,t){
   }
   const sp = SW_SPECIES[c.speciesKey];
   if(sp) h += `<div class="card"><h3>${esc(sp.name)} traits</h3>` + sp.traits.map(([nm,ds],i)=>{ const k = "spf:"+i; return `<details class="sp" data-k="${k}" ${detailsKey(k)}><summary>${badge("spf:"+i, nm, "ancestry", "ancestry")}<span class="nm">${esc(nm)}</span></summary><div class="desc">${esc(ds)}${nm==="Human Versatility"?`\nYour picks: skill ${esc(c.humanSkill ? (SW_SKILLS.find(x=>x[0]===c.humanSkill)||[])[1]||"—" : "—")} · tool ${esc(c.humanTool||"—")} · weapon ${esc(c.humanWeapon||"—")}`:""}</div></details>`; }).join("") + `</div>`;
+  h += `<div class="card"><h3>Feats <span class="x">from the list</span></h3>` + (c.feats||[]).map(f=>{
+    const x = SW_FEAT_CAT[f.key] || {}, st = SW_STYLES[f.style], k = "feat:"+f.id;
+    return `<details class="sp" data-k="${esc(k)}" ${detailsKey(k)}><summary>${badge("feat:"+f.id, x.name||"feat", "feat", "feat")}<span class="nm">${esc(swFeatName(f))}${f.src?`<br><span class="tagline">${esc(f.src)}</span>`:""}</span></summary><div class="desc">${f.abil?`<b>+1 ${esc(SW_ABN[f.abil])}</b> (already in your scores)\n`:""}${st?`<b>${esc(st.name)}</b>\n${esc(st.desc)}`:esc(x.desc||"")}${f.style==="sharpshooter"?"\n\nThe mark, opportunity shot and cover reminder are on the Actions tab.":""}<div class="flex" style="margin-top:8px"><button class="btn small red" data-a="swfeatrm" data-id="${esc(f.id)}">Remove</button></div></div></details>`;
+  }).join("") + `<button class="btn small" style="width:100%;margin-top:8px" data-a="swfeatadd">+ Add feat</button></div>`;
   const feats = ASI_LV.filter(lv=>lv<=c.level && c.asi?.[lv]?.feat && c.asi[lv].feat!=="?").map(lv=>[lv, c.asi[lv].feat]);
   if(feats.length) h += `<div class="card"><h3>Feats</h3>${feats.map(([lv,f])=>`<div class="res"><div class="lbl">${esc(f)}<small>taken at level ${lv} instead of +2 ability</small></div></div>`).join("")}<p class="faint" style="font-size:12px;margin:4px 0 0">Add what each feat does under My features.</p></div>`;
   h += `<div class="card"><h3>Species, background &amp; more</h3>
@@ -3381,6 +3402,8 @@ function swApplyPatch(P){
   for(const w of (P.weapons||[])){ const i = c.weapons.findIndex(x=>x.name.toLowerCase()===w.name.toLowerCase()); const body = { bonus:0, profMode:"auto", ...w, id: i>=0 ? c.weapons[i].id : "w"+Math.random().toString(36).slice(2,9) }; if(i>=0) c.weapons[i] = body; else c.weapons.push(body); }
   t.customItems ||= [];
   for(const [name,type,qty,desc] of (P.items||[])){ const ex = t.customItems.find(x=>x.name.toLowerCase()===name.toLowerCase()); if(ex){ t.qty[ex.id] = n(qty,1); continue; } const id = "c"+Math.random().toString(36).slice(2,9); t.customItems.push({id, name, type, desc:desc||""}); t.qty[id] = n(qty,1); }
+  c.feats ||= [];
+  for(const f of (P.feats||[])){ if(!SW_FEAT_CAT[f.key] || c.feats.some(x=>x.key===f.key && x.style===f.style)) continue; c.feats.push({ id:"ft"+Math.random().toString(36).slice(2,9), key:f.key, style:f.style||"", abil:f.abil||"", src:f.src||"" }); }
   for(const k of (P.powerKeys||[])){ if(!c.powers.some(x=>x.key===k)){ const np = swCatPower(k); if(np) c.powers.push(np); } }
   if(P.credits !== undefined) t.credits = n(P.credits);
   if(P.note) t.notes = (t.notes ? t.notes + "\n\n" : "") + P.note;
@@ -3716,6 +3739,42 @@ Object.assign(A, {
     const i = c.featList.findIndex(x=>x.id===body.id); if(i>=0) c.featList[i] = body; else c.featList.push(body);
     markDirty(); closeModal(); render();
   },
+  swfeatadd(){
+    const c = cur().char;
+    const odd = ["con","dex","str"].find(k=>swScore(c,k)%2===1 && swScore(c,k)<20) || "dex";
+    showModal(`<h2>Add feat</h2>
+      <label class="muted" style="font-size:12px">Feat<select id="fa-key" class="rollin" style="width:100%;margin-top:4px">${Object.entries(SW_FEAT_CAT).map(([k,x])=>`<option value="${k}">${esc(x.name)}</option>`).join("")}</select></label>
+      <p class="faint" style="font-size:12px;margin:6px 0 10px">${esc(SW_FEAT_CAT.fstylist.desc)}</p>
+      <div>
+        <label class="muted" style="font-size:12px;display:block">+1 to<select id="fa-abil" class="rollin" style="width:100%;margin-top:4px">${SW_FEAT_CAT.fstylist.abil.map(k=>`<option value="${k}" ${k===odd?"selected":""}>${SW_ABN[k]} ${swScore(c,k)} → ${Math.min(20,swScore(c,k)+1)}</option>`).join("")}</select></label>
+        <label class="muted" style="font-size:12px;display:block;margin-top:8px">Fighting style<select id="fa-style" class="rollin" style="width:100%;margin-top:4px">${Object.entries(SW_STYLES).map(([k,x])=>`<option value="${k}">${esc(x.name)}</option>`).join("")}</select></label>
+      </div>
+      <label class="muted" style="font-size:12px;display:block;margin-top:8px">Where it's from<select id="fa-src" class="rollin" style="width:100%;margin-top:4px">${["Background feat", ...ASI_LV.map(lv=>"Level "+lv+" (instead of +2)"), "Other"].map(x=>`<option>${x}</option>`).join("")}</select></label>
+      <p class="tagline" style="margin:8px 2px 0">${swScore(c,odd)%2?"Tip: "+SW_ABN[odd]+" is odd, so +1 there raises its modifier.":""}</p>
+      <div class="grid2" style="margin-top:12px"><button class="btn primary" data-a="swfeataddsave">Add</button><button class="btn" data-a="close">Cancel</button></div>`);
+  },
+  swfeataddsave(){
+    const e = cur(), c = e.char, g = id => document.getElementById(id).value;
+    const f = { id:"ft"+Date.now().toString(36), key:g("fa-key"), abil:g("fa-abil"), style:g("fa-style"), src:g("fa-src") };
+    if(f.abil && swScore(c,f.abil) >= 20) return toast("Feat", "—", SW_ABN[f.abil] + " is already 20");
+    const oldMax = c.sw.hpMax; (c.feats ||= []).push(f); swDerive(c);
+    const t = e.track; t.hp = Math.min(c.sw.hpMax, t.hp + Math.max(0, c.sw.hpMax - oldMax)); t.ptsUsed = Math.min(n(t.ptsUsed), c.sw.pts);
+    markDirty(); closeModal(); render(); toast(swFeatName(f), "✓", "+1 " + SW_ABN[f.abil]);
+  },
+  swfeatrm(ds){
+    const e = cur(), c = e.char; if(!confirm("Remove this feat?")) return;
+    c.feats = (c.feats||[]).filter(f=>f.id!==ds.id); swDerive(c);
+    const t = e.track; t.hp = Math.min(t.hp, c.sw.hpMax); if(!swHasStyle(c,"sharpshooter")) t.ssMark = false;
+    markDirty(); render();
+  },
+  swssmark(){ const t = cur().track; t.ssMark = true; markDirty(); render(); postEvent("◎ Marks a target", "Sharpshooter Style · if it moves 5+ ft before the next turn, it provokes a shot", 0x7fb2ff); },
+  swssclear(){ cur().track.ssMark = false; markDirty(); render(); },
+  swssshot(ds){
+    const {char:c, track:t} = cur(); const w = c.weapons.find(x=>x.id===ds.id); if(!w) return;
+    const r = swWpn(c,t,w); t.ssMark = false;
+    swRoll(NM("wpn:"+w.id, w.name) + " opportunity shot", r.hit, {attack:true, forceDis: r.strOK ? "" : "Str " + r.strReq + " needed"});
+    markDirty(); render();
+  },
   swfeatdel(ds){ const c = cur().char; c.featList = c.featList.filter(f=>f.id!==ds.id); delete cur().track.uses[ds.id]; markDirty(); closeModal(); render(); },
   swcred(){
     const t = cur().track;
@@ -3729,8 +3788,8 @@ Object.assign(A, {
     markDirty(); closeModal(); render();
   }
 });
-for(const a of ["swpowpick","swshieldoff","wzhumanasi","wzasimode","wzkit","swmwpick","swmwset","swmods","swmodsave","swnew","swedit","wzcancel","wzquit","wznext","wzback","wzgo","wzdone","wzstep","wzsave","wzmethod","wzskill","wzarmor","wzwpn","wzwpndel","wzcast","wzpowdel","wzhp","swadv","swinsp","swpow","swpowsave","swpowdel","swfeat","swfeatsave","swfeatdel","swwpn","swwpnsave","swwpndel","swcred","swcredsave","swconcend","swinfuse","swinfset"]) HD_SAFE.add(a);
-for(const a of ["swshot","swshotdmg","swboltatk","swbipod","swxdmg","swclose","swdefiant","roll5","swatk","swdmg","swcast","swcastat","swpdmg","swhd","swpotent","swdeath"]) HD_BODY.add(a);
+for(const a of ["swpowpick","swshieldoff","wzhumanasi","wzasimode","wzkit","swmwpick","swmwset","swmods","swmodsave","swnew","swedit","wzcancel","wzquit","wznext","wzback","wzgo","wzdone","wzstep","wzsave","wzmethod","wzskill","wzarmor","wzwpn","wzwpndel","wzcast","wzpowdel","wzhp","swadv","swinsp","swpow","swpowsave","swpowdel","swfeat","swfeatsave","swfeatdel","swwpn","swwpnsave","swwpndel","swcred","swcredsave","swconcend","swinfuse","swinfset","swfeatadd","swfeataddsave","swfeatrm","swssmark","swssclear"]) HD_SAFE.add(a);
+for(const a of ["swshot","swshotdmg","swboltatk","swbipod","swxdmg","swclose","swdefiant","roll5","swatk","swdmg","swcast","swcastat","swpdmg","swhd","swpotent","swdeath","swssshot"]) HD_BODY.add(a);
 
 /* ============ export the sheet as PNG cards (for a character channel) ============ */
 function exCss(v, d){ return getComputedStyle(document.body).getPropertyValue(v).trim() || d; }
@@ -3753,6 +3812,7 @@ function exModel(e){
     if(swIsEng(c)) for(const [lv,nm] of ENG_FEATS) if(lv<=c.level && nm!=="Discipline feature" && nm!=="Ability Score Improvement") feats.push(nm==="Engineering Discipline" && c.archetype ? c.archetype : nm);
     if(swArms(c)) for(const [lv,nm] of ARMS_FEATS) if(lv<=c.level) feats.push(nm);
     for(const tr of (SW_SPECIES[c.speciesKey]?.traits||[])) feats.push(tr[0]);
+    for(const f of (c.feats||[])) feats.push(swFeatName(f));
     for(const f of c.featList) feats.push(f.name);
     const sheet2 = { name, subtitle: "Combat & tech",
       stats: d.cast!=="none" ? [["Tech DC", d.dc], ["Tech atk", sgn(d.atk)], ["Points", d.pts], ["Max lvl", d.maxPL], ...(swIsEng(c)?[["Potent", "d"+d.potentDie+"×"+d.potentMax]]:[]), ["Hit die", c.level+"d"+d.hd]] : [["Hit die", c.level+"d"+d.hd]],

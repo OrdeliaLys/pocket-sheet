@@ -2733,6 +2733,7 @@ function swWProf(c,w){
   const mode = w.profMode || (w.prof===false ? "no" : "auto");
   if(mode==="yes") return [true,"set by you"];
   if(mode==="no") return [false,"set by you"];
+  if(swKind(w)!=="other" && swHasFeat(c,"weaponexpert")) return [true,"Weapon Expert"];
   if(swAuto(c)) return swAutoWProf(c,w);
   const cat = w.cat || "simple";
   if(cat==="simple" && !(swIsEng(c) && swKind(w)==="light")) return [true, swIsEng(c) ? "engineer" : "simple"];
@@ -2796,13 +2797,14 @@ const SW_FEAT_CAT = {
 };
 function swFeatName(f){ const x = SW_FEAT_CAT[f.key]; if(!x) return f.name || "Feat"; return x.name + (f.style && SW_STYLES[f.style] ? " (" + SW_STYLES[f.style].name.replace(/ Style$/,"") + ")" : ""); }
 function swHasStyle(c, k){ return swStylesOf(c).includes(k); }
-function swFeatAbil(c){ const out = {}; for(const f of (c.feats||[])) if(SW_AB.includes(f.abil)) out[f.abil] = (out[f.abil]||0) + 1; return out; }
+function swFeatAbil(c){ const out = {}; for(const f of swFeats(c)) if(SW_AB.includes(f.abil)) out[f.abil] = (out[f.abil]||0) + 1; return out; }
 const SW_TABS = [["play","❤","Play"],["stats","◈","Stats"],["attacks","⚔","Actions"],["spells","✦","Powers"],["features","❖","Features"],["gear","⛁","Gear"],["more","☰","More"]];
 
 function isSW(e){ return !!(e && e.char && e.char.system === "sw5e"); }
 function swMod(v){ return Math.floor((n(v,10) - 10) / 2); }
 function swPB(lvl){ return Math.ceil(n(lvl,1)/4) + 1; }
-function swSkP(c,k){ return Math.max(n(c.skills?.[k]), c.speciesKey==="human" && c.humanSkill===k ? 1 : 0, swGranted(c,k) ? 1 : 0); }
+function swSkB(c,k){ return Math.max(n(c.skills?.[k]), c.speciesKey==="human" && c.humanSkill===k ? 1 : 0, swGranted(c,k) ? 1 : 0); }
+function swSkP(c,k){ let p = swSkB(c,k); for(const f of swFeats(c)){ if(SW_FEAT_CAT[f.key]?.o?.sk === k) p = p ? 2 : 1; else if((f.sks||[]).includes(k)) p = Math.max(p,1); } return p; }
 function swCls(c){ return SW_CLASSES[c.classKey] || SW_CLASSES.other; }
 function swIsEng(c){ return c.classKey === "engineer"; }
 function swASI(c){ const out = {}; for(const {k:lv} of swAsiSlots(c)){ const a = c.asi?.[lv]; if(!a || a.feat) continue; for(const k of [a.a, a.b]) if(SW_AB.includes(k)) out[k] = (out[k]||0) + 1; } return out; }
@@ -2820,6 +2822,7 @@ function swCastAbil(c){
 function swFullMaxPL(lvl){ return Math.min(9, Math.ceil(n(lvl,1)/2)); }
 // Works out every number from the build, and fills the fields the shared code expects.
 function swDerive(c){
+  if(/battle precog/i.test(c.armor?.name||"")) c.armor = { ...c.armor, kind:"none", base:10, name:"" };   // the power is tracked on its own now
   const L = Math.max(1, Math.min(20, n(c.level,1))), pb = swPB(L), m = {};
   for(const k of SW_AB) m[k] = swMod(swScore(c,k));
   if(swAuto(c)){ swAutoCaster(c); c.lvls = swMC(c) ? swLvls(c) : []; }
@@ -2827,14 +2830,15 @@ function swDerive(c){
   for(const k of SW_AB) d.saves[k] = m[k] + ((c.saveProfs||[]).includes(k) ? pb : 0) + n(c.saveBonus);
   for(const [k,,ab] of SW_SKILLS){ const p = swSkP(c,k); d.skills[k] = m[ab] + (p===2 ? pb*2 : p===1 ? pb : (c.jack || swIsArch(c,"operative","maverick") ? Math.floor(pb/2) : 0)); }
   const ar = SW_ARMOR[c.armor?.kind || "none"] || SW_ARMOR.none;
-  d.ac = n(c.armor?.base, ar[1]) + Math.min(m.dex, ar[2]) + n(c.armor?.shield) + n(c.armor?.misc);
+  d.ac = n(c.armor?.base, ar[1]) + swDexToAC(c, c.armor?.kind||"none", m) + n(c.armor?.shield) + n(c.armor?.misc);
+  d.acNone = 10 + swDexToAC(c,"none",m) + n(c.armor?.shield) + n(c.armor?.misc);   // without armor
   d.init = m.dex + n(c.initBonus);
   d.passive = 10 + d.skills.perception;
   const hd = n(c.hd, cl.hd);
   d.hd = hd;
   let hpUp = 0;
   for(let l = 2; l <= L; l++){ const avg = Math.floor(swDieAt(c,l)/2) + 1; hpUp += Math.max(avg, n(c.hpRolls?.[l], avg)) + m.con; }   // rolled HP, never below the average
-  d.hpAuto = Math.max(1, hd + m.con + hpUp + L * n(c.hpPerLevel));
+  d.hpAuto = Math.max(1, hd + m.con + hpUp + L * (n(c.hpPerLevel) + swFeatSum(c,"hp")));
   d.hpMax = c.hpMode === "manual" && n(c.hpManual) > 0 ? n(c.hpManual) : d.hpAuto;
   const cast = c.caster?.type || "none";
   d.cast = cast;
@@ -2852,11 +2856,12 @@ function swDerive(c){
     d.known = ENG.known[L-1]; d.modSlots = ENG.mods[L-1];
   }
   if(swAuto(c)) swAutoDerive(c,d);
+  swFeatDerive(c,d);
   c.sw = d; c.level = L;
   // the shared screens read these
   c.hp = { value: d.hpMax, max: d.hpMax, temp: 0 };
   c.ac = d.ac; c.abilities = m; c.ancestry = c.species || ""; c.class = cl === SW_CLASSES.other ? (c.className || "Adventurer") : swMC(c) ? swClsKeys(c).map(k=>SW_CLASSES[k].name+" "+swLv(c,k)).join(" / ") : cl.name;
-  c.speed = n(c.speedFt, 30);
+  c.speed = n(c.speedFt, 30) + swFeatSpeed(c);
   for(const k of ["feats","toggles","spellcasting","limited","strikes","skillsList","conditions","effects","consumables"]) if(!Array.isArray(c[k])) c[k] = [];
   c.inventory = []; c.focus = {value:0,max:0}; c.hero = {value:0,max:1}; c.dying = {value:0,max:3};
   c.saves = {}; c.perception = { mod: d.skills.perception, rank:0 };
@@ -2875,13 +2880,13 @@ function swNewDraft(){
 }
 function swFreshTrack(c, old, oldMax){
   const t = { hp:c.sw.hpMax, temp:0, conds:{}, uses:{}, qty:{}, notes: old?.notes || "",
-    ds:{s:0,f:0}, hdUsed:0, hdUsed2:0, stance:false, form:"", ptsUsed:0, high:{}, insp:false, conc:"", infuse:null, credits:n(c.credits),
+    ds:{s:0,f:0}, hdUsed:0, hdUsed2:0, stance:false, form:"", bp:false, armorOff:false, ptsUsed:0, high:{}, insp:false, conc:"", infuse:null, credits:n(c.credits),
     hero:0, focus:0, dying:0, wounded:0, doomed:0, shield:0, raised:false, used:{}, exp:{}, innate:{} };
   if(old){
     for(const k of ["notes","customItems","qty","credits","infuse","insp","swl"]) if(old[k] !== undefined) t[k] = clone(old[k]);
     const grew = Math.max(0, c.sw.hpMax - n(oldMax, c.sw.hpMax));   // levelling up adds the new HP
     t.hp = Math.min(c.sw.hpMax, n(old.hp, c.sw.hpMax) + grew); t.temp = n(old.temp); t.conds = clone(old.conds||{}); t.uses = clone(old.uses||{});
-    t.ds = clone(old.ds||{s:0,f:0}); { const P = c.sw.hdPools; t.hdUsed = Math.min(n(old.hdUsed), P ? P[0].max : c.level); t.hdUsed2 = P && P[1] ? Math.min(n(old.hdUsed2), P[1].max) : 0; t.stance = !!old.stance; t.form = old.form||""; } t.ptsUsed = Math.min(n(old.ptsUsed), n(c.sw.pts)); t.high = clone(old.high||{}); t.conc = old.conc||"";
+    t.ds = clone(old.ds||{s:0,f:0}); { const P = c.sw.hdPools; t.hdUsed = Math.min(n(old.hdUsed), P ? P[0].max : c.level); t.hdUsed2 = P && P[1] ? Math.min(n(old.hdUsed2), P[1].max) : 0; t.stance = !!old.stance; t.form = old.form||""; t.bp = !!old.bp; t.armorOff = !!old.armorOff && (c.armor?.kind||"none")!=="none"; } t.ptsUsed = Math.min(n(old.ptsUsed), n(c.sw.pts)); t.high = clone(old.high||{}); t.conc = old.conc||"";
   }
   return t;
 }
@@ -2890,12 +2895,16 @@ function swUses(c){
   const out = [];
   if(swIsEng(c)) out.push({id:"potent", name:`Potent Aptitude (d${c.sw.potentDie})`, max:c.sw.potentMax, reset: c.level>=5 ? "short" : "long"});
   if(swAuto(c)) out.push(...swAutoUses(c));
+  out.push(...swFeatUses(c));
   for(const u of (SW_SPECIES[c.speciesKey]?.uses || [])) out.push(u);
   if(swArms(c) && c.level >= 14) out.push({id:"tmatrix", name:"Targeting Matrix", max: c.level>=17 ? 6 : 5, reset:"long"});
   for(const f of c.featList) if(n(f.max) > 0) out.push({id:f.id, name:f.name, max:n(f.max), reset:f.reset||"long"});
   return out;
 }
-function swAC(c,t){ return c.sw.ac + (t.infuse && t.infuse.kind==="armor" ? 1 : 0) + (t.eshield ? 5 : 0); }
+function swAC(c,t){
+  const worn = swArmored(c,t), bare = (c.armor?.kind||"none")==="none" ? c.sw.ac : c.sw.acNone;
+  return (worn ? c.sw.ac : t.bp ? Math.max(bare, c.sw.acNone + 3) : bare) + (worn && t.infuse && t.infuse.kind==="armor" ? 1 : 0) + (t.eshield ? 5 : 0);
+}
 function swWpn(c,t,w){
   const m = c.sw.mod, ab = w.abil==="fin" ? Math.max(m.str,m.dex) : n(m[w.abil]);
   const inf = t.infuse && t.infuse.kind==="weapon" && t.infuse.id===w.id ? 1 : 0;
@@ -2972,6 +2981,7 @@ function swPlay(c,t){
     </div>
     ${t.conc?`<div class="res" style="margin-top:8px"><div class="lbl">Concentrating<small>${esc(t.conc)}</small></div><div class="flex"><button class="pill" data-a="swconc">Con save</button><button class="pill" data-a="swconcend">End</button></div></div>`:""}
   </div>
+  ${swBPCard(c,t)}
   ${t.hp<=0 ? `<div class="card" style="border-color:var(--hp)">
     <h3>Death saves <span class="x">10+ succeeds</span></h3>
     <div class="res"><div class="lbl">Successes</div>${pips(3, t.ds.s, "swds", 'data-k="s"', "var(--good)")}</div>
@@ -3153,12 +3163,12 @@ function swFeatures(c,t){
   }
   const sp = SW_SPECIES[c.speciesKey];
   if(sp) h += `<div class="card"><h3>${esc(sp.name)} traits</h3>` + sp.traits.map(([nm,ds],i)=>{ const k = "spf:"+i; return `<details class="sp" data-k="${k}" ${detailsKey(k)}><summary>${badge("spf:"+i, nm, "ancestry", "ancestry")}<span class="nm">${esc(nm)}</span></summary><div class="desc">${esc(ds)}${nm==="Human Versatility"?`\nYour picks: skill ${esc(c.humanSkill ? (SW_SKILLS.find(x=>x[0]===c.humanSkill)||[])[1]||"—" : "—")} · tool ${esc(c.humanTool||"—")} · weapon ${esc(c.humanWeapon||"—")}`:""}</div></details>`; }).join("") + `</div>`;
-  h += `<div class="card"><h3>Feats <span class="x">from the list</span></h3>` + (c.feats||[]).map(f=>{
-    const x = SW_FEAT_CAT[f.key] || {}, st = SW_STYLES[f.style], k = "feat:"+f.id;
-    return `<details class="sp" data-k="${esc(k)}" ${detailsKey(k)}><summary>${badge("feat:"+f.id, x.name||"feat", "feat", "feat")}<span class="nm">${esc(swFeatName(f))}${f.src?`<br><span class="tagline">${esc(f.src)}</span>`:""}</span></summary><div class="desc">${f.abil?`<b>+1 ${esc(SW_ABN[f.abil])}</b> (already in your scores)\n`:""}${st?`<b>${esc(st.name)}</b>\n${esc(st.desc)}`:esc(x.desc||"")}${f.style==="sharpshooter"?"\n\nThe mark, opportunity shot and cover reminder are on the Actions tab.":""}<div class="flex" style="margin-top:8px"><button class="btn small red" data-a="swfeatrm" data-id="${esc(f.id)}">Remove</button></div></div></details>`;
-  }).join("") + `<button class="btn small" style="width:100%;margin-top:8px" data-a="swfeatadd">+ Add feat</button></div>`;
-  const feats = swAsiSlots(c).filter(s=>c.asi?.[s.k]?.feat && c.asi[s.k].feat!=="?").map(s=>[s.lab, c.asi[s.k].feat]);
-  if(feats.length) h += `<div class="card"><h3>Feats</h3>${feats.map(([lv,f])=>`<div class="res"><div class="lbl">${esc(f)}<small>${esc(lv)} · taken instead of +2 ability</small></div></div>`).join("")}<p class="faint" style="font-size:12px;margin:4px 0 0">Add what each feat does under My features.</p></div>`;
+  h += `<div class="card"><h3>Feats</h3>` + swFeats(c).map(f=>{
+    const k = "feat:"+f.id, from = swFeatFrom(c,f), miss = swFeatMissing(c,f);
+    return `<details class="sp" data-k="${esc(k)}" ${detailsKey(k)}><summary>${badge("feat:"+f.id, swFeatName(f), "feat", "feat")}<span class="nm">${esc(swFeatName(f))}${from||miss?`<br><span class="tagline">${esc([from,miss].filter(Boolean).join(" · "))}</span>`:""}</span></summary><div class="desc">${swFeatText(c,f)}${f.style==="sharpshooter"?"\n\nThe mark, opportunity shot and cover reminder are on the Actions tab.":""}<div class="flex" style="margin-top:8px"><button class="btn small" data-a="swfeatedit" data-id="${esc(f.id)}">Edit</button><button class="btn small red" data-a="swfeatrm" data-id="${esc(f.id)}">Remove</button></div></div></details>`;
+  }).join("") + `${swBgFeat(c)?"":`<button class="btn small primary" style="width:100%;margin-top:8px" data-a="swfeatpick" data-slot="bg">+ Background feat</button>`}<button class="btn small" style="width:100%;margin-top:8px" data-a="swfeatadd">+ Add another feat</button></div>`;
+  const feats = swAsiSlots(c).filter(s=>c.asi?.[s.k]?.feat && c.asi[s.k].feat!=="?" && !swSlotFeat(c,"asi:"+s.k)).map(s=>[s.lab, c.asi[s.k].feat]);
+  if(feats.length) h += `<div class="card"><h3>Feats you typed in</h3>${feats.map(([lv,f])=>`<div class="res"><div class="lbl">${esc(f)}<small>${esc(lv)} · taken instead of +2 ability</small></div></div>`).join("")}<p class="faint" style="font-size:12px;margin:4px 0 0">Add what each feat does under My features.</p></div>`;
   h += `<div class="card"><h3>Species, background &amp; more</h3>
     ${c.species && !sp?`<div class="res"><div class="lbl">${esc(c.species)}<small style="white-space:pre-wrap">${esc(c.speciesNotes||"")}</small></div></div>`:""}
     ${c.background?`<div class="res"><div class="lbl">${esc(c.background)}<small style="white-space:pre-wrap">${esc(c.bgNotes||"")}</small></div></div>`:""}
@@ -3171,7 +3181,7 @@ function swFeatures(c,t){
 }
 function swGear(c,t){
   let h = `<div class="card"><h3>Credits <button class="x" data-a="swcred">Edit ✎</button></h3><button class="stat" style="width:100%" data-a="swcred"><b style="color:#e0b84f">${n(t.credits).toLocaleString()} cr</b></button></div>
-    <div class="card"><h3>Armor</h3><div class="res"><div class="lbl">${esc(c.armor?.name || (SW_ARMOR[c.armor?.kind]||SW_ARMOR.none)[0])}<small>${esc((SW_ARMOR[c.armor?.kind]||SW_ARMOR.none)[0])} · AC ${swAC(c,t)}${n(c.armor?.shield)?` (shield +${n(c.armor.shield)})`:""}</small></div><button class="pill" data-a="swedit" data-v="gear">Change</button></div></div>`;
+    <div class="card"><h3>Armor</h3><div class="res"><div class="lbl">${esc(c.armor?.name || (SW_ARMOR[c.armor?.kind]||SW_ARMOR.none)[0])}<small>${t.armorOff?"Taken off":esc((SW_ARMOR[c.armor?.kind]||SW_ARMOR.none)[0])} · AC ${swAC(c,t)}${t.bp&&!swArmored(c,t)?" with Battle Precognition":""}${n(c.armor?.shield)?` (shield +${n(c.armor.shield)})`:""}</small></div><div class="flex">${(c.armor?.kind||"none")!=="none"?`<button class="pill" data-a="swarmor">${t.armorOff?"Put on":"Take off"}</button>`:""}<button class="pill" data-a="swedit" data-v="gear">Change</button></div></div></div>`;
   const custom = (t.customItems||[]).map(x=>({...x, custom:true, type:x.type||"custom"}));
   h += `<button class="btn" style="width:100%;margin:4px 0 0" data-a="additem">+ Add item</button>`;
   if(!custom.length) return h + `<div class="card"><p class="muted">No items yet. Add your pack, power cells, medpacs…</p></div>`;
@@ -3928,7 +3938,7 @@ function swMaster(c,k){
   return a.cap.map(x=>x==="wc" ? pick("wis","cha") : x==="sd" ? pick("str","dex") : x).includes(k) ? 2 : 0;
 }
 function swStylesOf(c){
-  const out = (c.feats||[]).map(f=>f.style).filter(Boolean);
+  const out = swFeats(c).map(f=>f.style).filter(Boolean);
   if(swLv(c,"guardian") >= 2 && c.gStyle) out.push(c.gStyle);
   if(swExpl(c).includes("fighter") && c.xStyle) out.push(c.xStyle);
   return [...new Set(out)];
@@ -3941,6 +3951,7 @@ function swAuras(c){ return (c.auras||[]).filter(k=>GRD_AURAS[k]).slice(0, swAur
 function swFormsOf(c){
   const a = swArch(c,"guardian"), out = a ? [a.form[a.form.length>1 ? swVar(c,"guardian") : 0]] : [];
   if(swStylesOf(c).includes("formfighting")) out.push(...(c.forms||[]).filter(k=>SW_FORMS[k]).slice(0,3));
+  for(const f of swFeats(c)) out.push(...(f.forms||[]).filter(k=>SW_FORMS[k]));
   return [...new Set(out)];
 }
 function swChanOpts(c){   // Channel the Force options: [name, when, text, roll]
@@ -3952,7 +3963,7 @@ function swChanOpts(c){   // Channel the Force options: [name, when, text, roll]
   if(g >= 14) out.push(["Cleansing Touch","Action","End one force power on yourself or a willing creature you touch.",""]);
   return out;
 }
-function swArmorProf(c){
+function swArmorBase(c){
   const s = new Set(["none","light"]), g = swLv(c,"guardian");
   if(g) s.add("medium"); if(swExpl(c).includes("commander")) s.add("medium");
   if(swIsArch(c,"operative","pugnacity")) s.add(s.has("medium") ? "heavy" : "medium");
@@ -3988,7 +3999,7 @@ function swSneakOK(c,w){
 // fills in casting for these classes; called from swDerive
 function swAutoCaster(c){
   const bg = swIsArch(c,"operative","beguiler"), sab = swIsArch(c,"operative","saboteur"), g = swLv(c,"guardian");
-  const type = g || bg ? "force" : sab ? "tech" : "none", old = c.caster || {};
+  const type = g || bg ? "force" : sab ? "tech" : swHasFeat(c,"forcesensitive") ? "force" : "none", old = c.caster || {};
   c.caster = { type, abil: type==="tech" ? "int" : ["wis","cha","wischa"].includes(old.abil) ? old.abil : "wischa", per: g ? 2 : 1, extra: n(old.extra), maxPL:0 };
 }
 function swAutoDerive(c,d){
@@ -3998,7 +4009,7 @@ function swAutoDerive(c,d){
   if(o >= 15 && !(c.saveProfs||[]).includes("wis")) d.saves.wis += pb;
   if(swAuras(c).includes("presence") && m.wis > 0) for(const k of SW_AB) d.saves[k] += m.wis;
   if(swIsArch(c,"operative","ruffian") || (swIsArch(c,"operative","performance") && o >= 17)) d.init += m.cha;
-  if(swIsArch(c,"operative","performance") && (c.armor?.kind||"none")==="none" && n(c.armor?.shield) < 2) d.ac += Math.max(0, Math.floor(m.cha/2));
+  if(swIsArch(c,"operative","performance") && n(c.armor?.shield) < 2){ const x = Math.max(0, Math.floor(m.cha/2)); d.acNone += x; if((c.armor?.kind||"none")==="none") d.ac += x; }
   if(swIsArch(c,"operative","sawbones") && m.int > m.wis) d.skills.medicine += m.int - m.wis;
   if(swIsArch(c,"guardian","trakata") && g >= 7) d.skills.sleight += Math.max(1, wc);
   d.initAdv = (swIsArch(c,"guardian","juyo") && swVar(c,"guardian")===0 && g >= 7) || (swIsArch(c,"operative","lethality") && o >= 13);
@@ -4008,6 +4019,7 @@ function swAutoDerive(c,d){
     d.maxPL = g && bg ? Math.max(1, Math.min(9, Math.ceil(Math.floor(g*5/9 + o*4/9)/2))) : Math.max(gp, bp, 1);
     d.learnPL = Math.max(gp, bp, 1);   // highest level you can learn, worked out per class
     d.known = (g ? GRD_KNOWN[g-1] : 0) + (bg ? BEG_KNOWN[o-1] : 0);
+    if(!g && !bg){ const L = n(c.level,1); d.pts = n(c.caster.extra); d.known = 0; d.maxPL = d.learnPL = L>=5 ? 2 : L>=3 ? 1 : 0; }   // Force-Sensitive feat only: no points of your own
     d.dcL = 8 + pb + m.wis; d.dcD = 8 + pb + m.cha;
   } else if(d.cast === "tech"){
     d.pts = Math.max(0, Math.ceil(o/2) + m.int + n(c.caster.extra));
@@ -4023,7 +4035,7 @@ function swAutoDerive(c,d){
 function swGranted(c,k){ return swAuto(c) && ((swIsArch(c,"operative","performance") && k==="performance") || (swIsArch(c,"operative","sawbones") && k==="medicine") || (swIsArch(c,"guardian","aqinos") && k==="technology")); }
 // Wisdom for light powers, Charisma for dark ones
 function swPowAb(c,p){ const al = SW_PCAT[p.key]?.align; return c.sw.cast==="force" && al==="l" ? "wis" : c.sw.cast==="force" && al==="d" ? "cha" : c.sw.castAbil; }
-function swPowNum(c,p){ const m = c.sw.mod[swPowAb(c,p)] ?? 0; return { mod:m, dc: 8 + c.sw.pb + m, atk: c.sw.pb + m }; }
+function swPowNum(c,p){ const m = c.sw.mod[swPowAb(c,p)] ?? 0; return { mod:m, dc: 8 + c.sw.pb + m + n(c.sw.cb), atk: c.sw.pb + m + n(c.sw.cb) }; }
 function swPowDice(c,p,L){   // damage dice at your level (at-will) or at the level you cast it
   const x = SW_PCAT[p.key]; if(!x || !x.force) return p.dmg || "";
   let f = x.dmg; if(!f) return "";
@@ -4063,6 +4075,7 @@ function swTodo(D){
   if(swExpl(D).includes("fighter") && !D.xStyle) out.push([2,"Pick a style for Fighter's Exploit"]);
   if(swMC(D)) for(const [ok,txt] of swPrereq(D)) if(!ok) out.push([3,"Multiclassing needs " + txt]);
   for(const s of swAsiSlots(D)){ const a = D.asi?.[s.k]; if(!a || (a.feat ? a.feat==="?" : !(a.a && a.b))) out.push([3, s.lab + ": pick an improvement"]); }
+  { const f = swBgFeat(D); if(!f) out.push([4,"Pick your background feat"]); for(const x of swFeats(D)) if(swFeatMissing(D,x)) out.push([swIsBgFeat(x)?4:3, swFeatName(x)+": "+swFeatMissing(D,x)]); }
   const sk = swSkillPlan(D); if(sk.have < sk.want) out.push([5,`Skills: ${sk.have} of ${sk.want}`]); if(sk.exp < sk.expWant) out.push([5,`Expertise: ${sk.exp} of ${sk.expWant}`]);
   if(!swArmorProf(D).has(D.armor?.kind||"none")) out.push([6,"You're not proficient with this armor"]);
   if(!D.weapons.length) out.push([6,"Add a weapon"]);
@@ -4079,7 +4092,7 @@ function swSkillPlan(D){
   let want = SW_CLASSES[D.classKey].skillN + 2 + (swMC(D) && D.classKey==="guardian" && o ? 1 : 0) + human;
   if(a && swIsArch(D,"guardian","aqinos")) want++;
   if(b && (b.skills||[]).length) want++;
-  const v = SW_SKILLS.map(([k])=>swSkP(D,k));
+  const v = SW_SKILLS.map(([k])=>swSkB(D,k));
   return { want, have: v.filter(Boolean).length, exp: v.filter(x=>x===2).length, expWant: D.sw.expert||0 };
 }
 
@@ -4118,6 +4131,7 @@ function wzAutoClass(D){
   }
   h += swNewAt(D);
   h += wzHead("Side of the Force","steers suggestions") + `<div class="seg">${[["light","Light · Wis"],["dark","Dark · Cha"],["","No side"]].map(([k,l])=>`<button class="${(D.side||"")===k?"on":""}" data-a="wzset" data-p="side" data-v="${k}">${l}</button>`).join("")}</div>`;
+  if(!wz.editId && g && !o) h += wzHead("Build around","for the button below") + `<div class="seg" style="grid-template-columns:1fr 1fr">${[["str","Strength · martial lightsaber"],["dex","Dexterity · lightfoil"]].map(([k,l])=>`<button class="${swMainStat(D)===k?"on":""}" data-a="wzset" data-p="main" data-v="${k}">${l}</button>`).join("")}</div>${swMainStat(D)==="str"?wzTip("Planning to multiclass into Operative later? Pick Dexterity: Sneak Attack needs finesse or ranged weapons."):""}`;
   if(!wz.editId) h += `<button class="btn primary" style="width:100%;margin-top:12px" data-a="wzauto">⚡ Fill in the rest for me</button><p class="tagline" style="margin:6px 2px 0">Keeps your name, species, levels and archetype, and picks scores, skills, style, gear and powers to match. Change anything afterwards.</p>`;
   for(const k of ks) h += wzArchSel(D,k);
   if(g){
@@ -4139,7 +4153,7 @@ function wzAutoClass(D){
   return h + wzTip(esc(SW_CLASSES[D.classKey].profs));
 }
 /* ---- builder: fill in the rest ---- */
-function swMainStat(D){ const g = swLv(D,"guardian"), o = swLv(D,"operative"); if(o) return "dex"; const a = SW_CLS_ARCH.guardian[swArchKey(D,"guardian")]; return g && a ? a.ab : "str"; }
+function swMainStat(D){ const g = swLv(D,"guardian"), o = swLv(D,"operative"); if(o) return "dex"; if(D.main) return D.main; const a = SW_CLS_ARCH.guardian[swArchKey(D,"guardian")]; return g && a ? a.ab : "str"; }
 function swStatOrder(D){
   const g = swLv(D,"guardian"), o = swLv(D,"operative"), side = D.side==="light" ? "wis" : "cha", off = side==="wis" ? "cha" : "wis";
   if(g && o) return ["dex", side, "con", off, "int", "str"];
@@ -4155,8 +4169,18 @@ const SW_FPICK = {
 function swAutoFill(D){
   const g = swLv(D,"guardian"), o = swLv(D,"operative"), side = D.side || "", dark = side !== "light", human = D.speciesKey==="human";
   for(const k of swClsKeys(D)) if(swLv(D,k) >= 3 && !swArchKey(D,k)) D[swArchField(D,k)] = k==="operative" ? OPR_ARCH.lethality.name : side==="light" ? GRD_ARCH.soresu.name : GRD_ARCH.juyo.name;
-  // scores: standard array, species bonus (human only), then improvements
+  // background, skills, expertise
+  const bgName = SW_BGS[D.background] ? D.background : g ? (dark ? "Sith" : "Jedi") : "Criminal", bg = SW_BGS[bgName];
+  if(D.background !== bgName || !D.bgNotes) D.bgNotes = bg.note; D.background = bgName; D.skills = {};
   const ord = swStatOrder(D), arr = [15,14,13,12,10,8];
+  if(!swBgFeat(D)){
+    const k = ["formfightingdabbler","stealthy",...bg.feats].find(x=>bg.feats.includes(x) && (x!=="formfightingdabbler" || g) && (x==="formfightingdabbler" || !SW_FEAT_CAT[x].abil.length || SW_FEAT_CAT[x].abil.some(z=>ord.slice(0,3).includes(z)))) || bg.feats[0], x = SW_FEAT_CAT[k];
+    const f = { id:"ft"+Date.now().toString(36), key:k, slot:"bg", src:"Background feat", abil: x.abil.length ? ord.find(z=>x.abil.includes(z)) : "", style:"" };
+    if(x.o.forms){ const a = swArch(D,"guardian"), own = a ? a.form[a.form.length>1 ? swVar(D,"guardian") : 0] : ""; f.forms = [["juyo","vaapad","makashi"].find(z=>z!==own && !(own==="juyo" && z==="makashi")) || "makashi"]; }
+    if(x.o.two) f.sks = ["perception","stealth"];
+    D.feats = [...(D.feats||[]), f];
+  }
+  // scores: standard array, species bonus (human only), then improvements
   D.method = "array"; ord.forEach((k,i)=>D.scores[k] = arr[i]);
   if(human){ for(const k of SW_AB) D.bonus[k] = 0; D.bonus[ord[0]] = 2; D.bonus[ord[1]] = 1; D.bonus[ord[2]] = 1; }
   D.asi = {};
@@ -4166,19 +4190,16 @@ function swAutoFill(D){
     if(v(main)%2 === 0) D.asi[s.k] = {a:main,b:main,feat:""};
     else D.asi[s.k] = {a:main, b: two.find(k=>v(k)%2) || two[0] || main, feat:""};
   }
-  // background, skills, expertise
-  const bgName = g ? (dark ? "Sith" : "Jedi") : "Criminal", bg = SW_BGS[bgName];
-  D.background = bgName; D.bgNotes = bg.note; D.skills = {};
-  const take = k=>{ if(k && !swSkP(D,k)){ D.skills[k] = 1; return true; } return false; }, few = (list,x)=>{ for(const k of list){ if(x<=0) break; if(take(k)) x--; } };
-  if(human && !D.humanSkill) D.humanSkill = "perception";
-  few(bgName==="Sith" ? ["intimidation","deception"] : bgName==="Jedi" ? ["insight","persuasion"] : ["stealth","sleight"], 2);
+  const take = k=>{ if(k && !swSkB(D,k)){ D.skills[k] = 1; return true; } return false; }, few = (list,x)=>{ for(const k of list){ if(x<=0) break; if(take(k)) x--; } };
+  if(human && !D.humanSkill) D.humanSkill = g && !o && swMainStat(D)==="dex" ? "stealth" : "perception";
+  few([...["intimidation","deception","insight","persuasion","stealth","sleight","perception"].filter(k=>bg.skills.includes(k) && !(bgName==="Jedi" && k==="investigation")), ...bg.skills], 2);
   const phys = swMainStat(D)==="str" ? "athletics" : "acrobatics";
   if(D.classKey==="guardian"){ few([phys,"perception","persuasion","insight","intimidation","lore","athletics"], 2); if(o) few(["stealth","sleight"],1); }
   else few(["stealth","acrobatics","perception","sleight","investigation","insight","deception","technology"], 4);
   few([], 0);
   let ex = o ? (o >= 6 ? 4 : 2) : 0;
-  for(const k of ["stealth","perception","acrobatics","sleight","deception","insight","investigation","persuasion","intimidation"]) if(ex > 0 && swSkP(D,k)){ D.skills[k] = 2; ex--; }
-  D.toolProfs = [...new Set([bg.tools, o ? "Security kit" : ""].flatMap(x=>x.split(", ")).filter(Boolean).map(x=>x[0].toUpperCase()+x.slice(1)))].join(", ");
+  for(const k of ["stealth","perception","acrobatics","sleight","deception","insight","investigation","persuasion","intimidation"]) if(ex > 0 && swSkB(D,k)){ D.skills[k] = 2; ex--; }
+  D.toolProfs = [bg.tools, o && !bg.tools.toLowerCase().includes("security kit") ? "Security kit" : ""].filter(Boolean).join("; ");
   // class picks
   if(g){ D.channel ||= dark ? "harm" : "aid"; if(g >= 2) D.gStyle ||= "duelist"; }
   const au = dark ? ["hatred","warding","conviction"] : ["presence","warding","protection"];
@@ -4274,7 +4295,7 @@ function swAutoFeatures(c){
 function swTechDC(c){ const a = swArch(c,"operative"), k = a?.tech?.[1], m = c.sw.mod; return 8 + c.sw.pb + (k==="sd" ? Math.max(m.str,m.dex) : n(m[k])); }
 function swForceModal(){
   const D = swTarget(); if(!D.sw) swDerive(D);
-  const f = swForceModal.f ||= { al:"", open:0 }, max = D.sw.learnPL || 1, have = new Set((D.powers||[]).map(p=>p.key).filter(Boolean));
+  const f = swForceModal.f ||= { al:"", open:0 }, max = D.sw.learnPL ?? 1, have = new Set((D.powers||[]).map(p=>p.key).filter(Boolean));
   const list = SW_FCAT.filter(x=>x.level<=max && (!f.al || x.align===f.al || x.align==="u"));
   showModal(`<h2>Force powers</h2><p class="muted" style="font-size:13px;margin-top:0"><b style="color:var(--text)">${(D.powers||[]).length}${D.sw.known?" / "+D.sw.known:""}</b> known · up to level ${max}. Tap to add or remove.</p>
     <div class="seg" style="margin-bottom:8px">${[["","All"],["l","Light"],["d","Dark"]].map(([k,l])=>`<button class="${f.al===k?"on":""}" data-a="swfal" data-v="${k}">${l}</button>`).join("")}</div>
@@ -4286,7 +4307,7 @@ Object.assign(A, {
   wzset(ds){ wz.draft[ds.p] = ds.p==="archVar" || ds.p==="mcVar" ? n(ds.v) : ds.v; wzRender(); },
   wzpick(ds){ const D = wz.draft, a = (D[ds.p]||[]).filter(Boolean), i = a.indexOf(ds.k); if(i>=0) a.splice(i,1); else { if(a.length >= n(ds.max)){ if(n(ds.max)===1) a.length = 0; else return toast("Full", ds.max, "Tap one you picked to swap it out"); } a.push(ds.k); } D[ds.p] = a; wzRender(); },
   wzmc(){ const D = wz.draft; if(D.level < 2) return; D.mcKey = swOther(D.classKey); D.lvls = Array.from({length:D.level},(_,i)=>i===D.level-1 ? D.mcKey : D.classKey); swRollsFor(D); wzRender(); },
-  wzmcoff(){ const D = wz.draft; D.mcKey = ""; D.lvls = []; D.mcArch = ""; for(const k of Object.keys(D.asi||{})) if(k[0]==="x") delete D.asi[k]; swRollsFor(D); wzRender(); },
+  wzmcoff(){ const D = wz.draft; D.mcKey = ""; D.lvls = []; D.mcArch = ""; for(const k of Object.keys(D.asi||{})) if(k[0]==="x") delete D.asi[k]; D.feats = (D.feats||[]).filter(f=>!String(f.slot||"").startsWith("asi:x")); swRollsFor(D); wzRender(); },
   wzlv(ds){
     const D = wz.draft, a = swLvls(D);
     if(n(ds.v) > 0){ if(a.length >= 20) return; a.push(ds.k); }
@@ -4296,7 +4317,6 @@ Object.assign(A, {
   wzlast(ds){ const D = wz.draft, a = swLvls(D); if(swLv(D,a[a.length-1]) <= 1 && a[a.length-1] !== ds.k) return toast("Multiclass","—","Keep at least one level in each class, or remove the second class"); a[a.length-1] = ds.k; if(D.hpRolls) delete D.hpRolls[a.length]; D.lvls = a; wzRender(); },
   wzauto(){ const D = wz.draft; swAutoFill(D); wz.step = WZ_STEPS.length-1; render(); window.scrollTo(0,0); toast("Filled in", "⚡", D.name.trim() ? "Look it over, then create" : "Add a name on step 1, then create"); },
   wzautokit(){ wzClassKit(wz.draft); wzRender(); toast("Starting kit", "⚙", esc([wz.draft.armor.name, ...wz.draft.weapons.map(w=>w.name)].join(", "))); },
-  wzbg(ds){ const D = wz.draft, b = SW_BGS[ds.k]; if(!b) return; D.background = ds.k; D.bgNotes = b.note; if(b.tools) D.toolProfs = [...new Set([b.tools, ...(swLv(D,"operative") ? ["Security kit"] : [])].flatMap(x=>x.split(", ")).map(x=>x[0].toUpperCase()+x.slice(1)))].join(", "); wzRender(); },
   wzwpnx(ds){ const w = swAnyWpn(ds.k); if(!w) return; wz.draft.weapons.push({ ...w, id:"w"+Math.random().toString(36).slice(2,9), bonus:0, profMode:"auto" }); wzRender(); },
   /* powers list */
   swfal(ds){ swForceModal.f.al = ds.v; swForceModal(); },
@@ -4374,6 +4394,372 @@ Object.assign(A, {
 function swRollsFor(D){ if(!D.hpRolls) return; for(const l of Object.keys(D.hpRolls)) if(n(D.hpRolls[l]) > swDieAt(D,n(l))) delete D.hpRolls[l]; }
 for(const a of ["wzset","wzpick","wzmc","wzmcoff","wzlv","wzlast","wzauto","wzautokit","wzbg","wzwpnx","swfal","swfpick","swfdone","swpowown","swform"]) HD_SAFE.add(a);
 for(const a of ["swchan","swfesgo","swsneakgo","swskx","swstance"]) HD_BODY.add(a);
+
+/* feats: [key, name, level needed, abilities it can raise, other needs, summary, what the app applies] */
+const SW_FEAT_ROWS = [
+  ["acepilot","Ace Pilot",0,"int","","You count as having expertise in Investigation and Perception for checks about vehicles and ships.",{"sk":"piloting"}],
+  ["acrobat","Acrobat",0,"dex","","Bonus action: a DC 15 Acrobatics check lets you ignore difficult terrain this turn.",{"sk":"acrobatics"}],
+  ["actor","Actor",0,"cha","","Advantage on Deception and Performance to pass as someone else, and you can mimic voices and sounds you've heard for a minute (Insight against your Deception to spot it).",{}],
+  ["adaptablefading","Adaptable Fading",4,"str,con","","Add half your Con modifier to a Strength attack roll (or the reverse). Separately, the same number of times, swap a Str save you cause for a Con save (or the reverse).",{"u":"pb/L"}],
+  ["alert","Alert",0,"","","You can't be surprised while conscious, and unseen attackers don't get advantage against you. Proficiency bonus added to initiative (already in).",{}],
+  ["animalhandler","Animal Handler",0,"wis","","Bonus action: command a friendly beast within 60 ft that can hear you.",{"sk":"animal"}],
+  ["armorexpert","Armor Expert",0,"str,dex,con","","Light armor proficiency, or +5 ft speed in light armor if you had it. Then medium, or up to +3 Dex in medium armor. Then heavy, or critical hits against you in heavy armor become normal hits. (Proficiency, speed and AC are applied for you.)",{"armor":1}],
+  ["athlete","Athlete",0,"str,dex","","Stand up for 5 ft of movement, climb at no extra cost, and take running jumps after only 5 ft.",{}],
+  ["auditorydampening","Auditory Dampening",0,"con,int,wis","","Advantage on saves against sonic damage, and being deafened only gives you disadvantage on hearing checks.",{}],
+  ["augmentedcyborg","Augmented Cyborg",0,"any","Beast or humanoid","One standard cybernetic augmentation that doesn't count against your maximum.",{"ask":"Which augmentation?"}],
+  ["battlescarred","Battle Scarred",0,"con","","Drop to 1 HP instead of 0 once per long rest. A 19 or 20 on a death save brings you back with 1 HP.",{"u":"1/L"}],
+  ["blindingagility","Blinding Agility",12,"","Dexterity 20","One-handed weapons without the special property count as finesse for you, and opportunity attacks against you have disadvantage.",{"sv":"dex"}],
+  ["bountifulluck","Bountiful Luck",4,"","Lucky feat","Reaction and 1 luck point: an ally within 30 ft rerolls a natural 1.",{}],
+  ["brawny","Brawny",0,"str","","Your carrying, pushing and lifting capacity doubles.",{"sk":"athletics"}],
+  ["castingspecialist","Casting Specialist",4,"","Casts force or tech powers","+1 to your power save DC and attack rolls (already in). Once per turn, tilt an attack roll or one creature's save, or maximize some dice; each power and creature only once per rest.",{"cast":1}],
+  ["charmer","Charmer",0,"cha","","After a minute of talking, win Persuasion against Insight to charm a creature while it stays within 60 ft.",{"sk":"persuasion"}],
+  ["chemicalbuffer","Chemical Buffer",0,"dex,con,int","","Advantage on saves against acid damage. You can't be disintegrated and ignore your first corroded level.",{}],
+  ["classimprovement","Class Improvement",4,"any","","One class improvement option from the Expanded Content book.",{"ask":"Which improvement?"}],
+  ["climber","Climber",0,"str","","Climb at your full speed, with advantage to avoid falling. Five minutes of coaching gives up to six creatures +1d6 on a climb.",{}],
+  ["closequarterscaster","Close Quarters Caster",4,"","Casts force or tech powers","Ranged power attacks ignore the disadvantage of adjacent enemies, and half and three-quarters cover within 30 ft. Learn one at-will attack power.",{"kn":1}],
+  ["combatcaster","Combat Caster",4,"","Casts force or tech powers","A natural 1 on a save against your damaging powers means maximum damage. Learn one at-will save power.",{"kn":1}],
+  ["commando","Commando",0,"dex","","Crawl at full speed, shoot from prone without disadvantage, and stay hidden while lying still.",{}],
+  ["companionkeeper","Companion Keeper",4,"","","You gain a companion. Build it with the Expanded Content companion rules.",{"ask":"Which companion?"}],
+  ["competitor","Competitor",0,"any","","Proficiency with a gaming set (expertise if you had it), and no disadvantage when playing, bluffing or reading opponents with it.",{"ask":"Which gaming set?"}],
+  ["crafter","Crafter",0,"any","","Proficiency with one set of artisan's implements (expertise if you had it), faster crafting with it, and a better lifestyle from working in downtime.",{"ask":"Which implements?"}],
+  ["cunningforcecaster","Cunning Forcecaster",0,"int","Casts force powers","Use Intelligence in place of Wisdom or Charisma for forcecasting and force points. The app doesn't switch this for you.",{"ask":"Replaces Wis or Cha?"}],
+  ["cunningintellect","Cunning Intellect",12,"","Intelligence 20","Add half proficiency to Intelligence checks that lack it, treat low rolls as half your level or better, and train faster in downtime.",{"sv":"int"}],
+  ["customizeddroid","Customized Droid",0,"any","Droid","One standard droid customization that doesn't count against your maximum.",{"ask":"Which customization?"}],
+  ["doubleweaponcasting","Double-Weapon Casting",4,"int,wis,cha","Casts force or tech powers","After casting a power that includes a weapon attack with a light double weapon, use your bonus action for Double-Weapon Fighting.",{}],
+  ["dualfocusedcaster","Dual Focused Caster",4,"","Casts force or tech powers","Concentrate on two powers at once. It takes your action each round and a rising Con save each turn, or you lose both.",{}],
+  ["dungeondelver","Dungeon Delver",0,"int,wis","","Advantage to spot secret doors and on saves against traps, resistance to trap damage, and no passive Perception penalty at a fast pace.",{}],
+  ["durable","Durable",0,"con","","+2 max HP per level (already in). Hit Dice always heal at least twice your Con modifier.",{"hp":2}],
+  ["dutifullydeployed","Dutifully Deployed",0,"any","","One rank in a starship deployment that doesn't affect prestige, and your maximum ranks go up by one.",{"ask":"Which deployment?"}],
+  ["electricalgrounding","Electrical Grounding",0,"int,wis,cha","","Advantage on saves against lightning damage, and being shocked costs you less each turn.",{}],
+  ["empathic","Empathic",0,"wis","","Action: win Insight against a humanoid's Deception for advantage on attacks and checks against it until the end of your next turn.",{"sk":"insight"}],
+  ["entertainer","Entertainer",0,"any","","Proficiency with an instrument (expertise if you had it), and advantage on Insight to read your audience.",{"ask":"Which instrument?"}],
+  ["exaltedawareness","Exalted Awareness",12,"","Wisdom 20","Creatures within 60 ft have disadvantage to hide from you. Action: sense illusions within 30 ft.",{"sv":"wis","u":"1/S"}],
+  ["exoticweapontraining","Exotic Weapon Training",0,"str,dex,con","","Proficiency with three exotic weapons, if you already know every simple and martial weapon of that kind.",{"ask":"Which exotic weapons?"}],
+  ["fanatic","Fanatic",4,"","","After a critical hit or dropping a creature, attack as a bonus action. When a creature within 30 ft drops, gain 1d4 + Con temporary HP.",{}],
+  ["feignedconfidence","Feigned Confidence",0,"cha","","A DC 15 Deception check lets you add your proficiency bonus to a skill or tool check that lacks it.",{"u":"pb/S"}],
+  ["fightingmaster","Fighting Master",4,"","","One fighting mastery from the Player's Handbook. You can take this more than once.",{"ask":"Which mastery?"}],
+  ["fstylist","Fighting Stylist",4,"str,dex,con","","Pick a fighting style. You can take this more than once.",{"style":1}],
+  ["flexiblerending","Flexible Rending",4,"dex,int","","Add half your Int modifier to a Dexterity attack roll (or the reverse). Separately, the same number of times, swap a Dex save you cause for an Int save (or the reverse).",{"u":"pb/L"}],
+  ["forcefrustrater","Force Frustrater",0,"str,wis,cha","","Force powers move you only half as far, and you have advantage on saves against force damage.",{}],
+  ["forceguidance","Force Guidance",0,"wis,cha","Casts force powers","Add half your Wis or Cha modifier (min 1) to checks with one skill or tool you're proficient in.",{"ask":"Which skill or tool?","u":"pb/L"}],
+  ["forceofpersonality","Force of Personality",0,"cha","","Use Charisma for Insight if it's better (already in), and make a Charisma save in place of a Wisdom save.",{"u":"pb/L"}],
+  ["forcesensitive","Force-Sensitive",0,"","Humanoid","Two at-will force powers. A 1st-level power from level 3 and a 2nd-level power from level 5, each cast once per long rest for free.",{"fs":1}],
+  ["forcefulvigor","Forceful Vigor",0,"str","","Use Strength for Constitution checks, and make a Strength save in place of a Constitution save.",{"u":"pb/L"}],
+  ["formfightingdabbler","Formfighting Dabbler",0,"any","Casts force powers","You learn extra lightsaber forms: one if you knew none, three if you knew one, seven if you knew three.",{"forms":1}],
+  ["galvanizingpresence","Galvanizing Presence",0,"cha","","Bonus action: end fear and charm on yourself and allies who hear you, up to your Cha modifier.",{"u":"1/S"}],
+  ["greaterforcesensitive","Greater Force-Sensitive",0,"","Casts 3rd-level force powers","One at-will force power, and one 4th-level power once per long rest for free.",{"kn":2,"u":"1/L"}],
+  ["greatertechdabbler","Greater Tech Dabbler",0,"","Casts 3rd-level tech powers","One at-will tech power, and one 4th-level tech power once per long rest for free. Needs a wristpad.",{"u":"1/L"}],
+  ["haggler","Haggler",0,"cha","","Advantage on Persuasion and Deception when trading, and you know what ordinary items are worth.",{}],
+  ["healer","Healer",0,"int,wis","","Stabilizing with a traumakit also heals 1 HP. Action and one kit use: heal 1d6 + 4 + the creature's Hit Dice, once per creature per rest.",{}],
+  ["heatshielded","Heat Shielded",0,"dex,con,int","","Advantage on saves against fire damage and extreme heat, and you can put yourself out as a bonus action.",{}],
+  ["improvedforcesensitive","Improved Force-Sensitive",0,"","Casts 2nd-level force powers","One at-will force power, and one 3rd-level power once per long rest for free.",{"kn":2,"u":"1/L"}],
+  ["improvedtechdabbler","Improved Tech Dabbler",0,"","Casts 2nd-level tech powers","One at-will tech power, and one 3rd-level tech power once per long rest for free. Needs a wristpad.",{"u":"1/L"}],
+  ["inspiringleader","Inspiring Leader",0,"","Charisma 13","A 10-minute speech gives up to six allies temporary HP equal to your level + Cha modifier, once per rest each.",{}],
+  ["investigativeattunement","Investigative Attunement",4,"any","","+1 maximum attunement, advantage to identify items, and once per long rest learn everything about an item by touching it for 10 minutes.",{"u":"1/L"}],
+  ["investigator","Investigator",0,"int","","Search as a bonus action.",{"sk":"investigation"}],
+  ["keenmind","Keen Mind",0,"int","","You always know north and the time to sunrise or sunset, and recall anything from the past month.",{}],
+  ["linguist","Linguist",0,"int","","Three more languages, and you can write ciphers.",{"ask":"Which three languages?"}],
+  ["loremaster","Loremaster",0,"int","","When you Help on a check, a DC 15 Lore check adds your proficiency bonus to it.",{"sk":"lore"}],
+  ["lucky","Lucky",4,"","","Three luck points: roll an extra d20 on your attack, check or save, or on an attack against you, and pick which die counts.",{"u":"3/L"}],
+  ["mariner","Mariner",0,"con","","Swim at your full speed with advantage, and hold your breath for 1 + twice your Con modifier minutes.",{}],
+  ["masterforcesensitive","Master Force-Sensitive",0,"","Casts 4th-level force powers","One at-will force power, and one 5th-level power once per long rest for free.",{"kn":2,"u":"1/L"}],
+  ["mastertechdabbler","Master Tech Dabbler",0,"","Casts 4th-level tech powers","One at-will tech power, and one 5th-level tech power once per long rest for free. Needs a wristpad.",{"u":"1/L"}],
+  ["medic","Medic",0,"wis","","On a short rest, DC 15 Medicine checks let up to six creatures take the maximum on one Hit Die.",{"sk":"medicine"}],
+  ["metabolictolerance","Metabolic Tolerance",0,"con,int,cha","","Advantage on saves against poison damage, and spend a Hit Die to stop being poisoned.",{}],
+  ["mindfulmeditator","Mindful Meditator",0,"int,wis,cha","","Advantage on saves against psychic damage. Three hours of sleep is enough for a long rest, and interruptions don't restart it.",{}],
+  ["mobile","Mobile",4,"","","+10 ft speed (already in). Dash ignores difficult terrain, and creatures you attack in melee can't make opportunity attacks against you that turn.",{"spd":10}],
+  ["mountedcaster","Mounted Caster",4,"","Casts force or tech powers","While mounted: share self-targeted powers with your mount, advantage on melee power attacks against smaller unmounted creatures, and your mount evades Dex saves.",{}],
+  ["multiclassimprovement","Multiclass Improvement",4,"","","Two multiclass improvement options from the Expanded Content book.",{"ask":"Which two improvements?"}],
+  ["muscledmenace","Muscled Menace",0,"str","Strength 13, Medium","+5 ft speed (already in). You count as Oversized for weapons, but Dexterity adds at most +3 to your AC and Dex saves (the AC limit is applied).",{"spd":5}],
+  ["naturalist","Naturalist",0,"int","","Cast Toxin Scan once per long rest without a wristpad.",{"sk":"nature","u":"1/L"}],
+  ["observant","Observant",0,"int,wis","","Read lips, and +5 to passive Perception and Investigation (passive Perception already in).",{}],
+  ["overwhelmingpresence","Overwhelming Presence",12,"","Charisma 20","Allies within 30 ft can add your Cha modifier to one mental save per rest. Action: distract up to five creatures (Wis save).",{"sv":"cha"}],
+  ["perceptive","Perceptive",0,"wis","","Light obscurement doesn't hurt your Perception.",{"sk":"perception"}],
+  ["performer","Performer",0,"cha","","While performing, distract a humanoid with Performance against Insight.",{"sk":"performance"}],
+  ["poweradept","Power Adept",4,"","Casts force or tech powers","Your powers ignore resistance to one damage type, and 1s on its damage dice count as 2s.",{"ask":"Which damage type?"}],
+  ["powerchanneling","Power Channeling",4,"","Casts force or tech powers","Cast a few chosen powers slowly (+1 minute per level, concentrating) for half the points.",{"ask":"Which powers?"}],
+  ["practiced","Practiced",0,"any","","Proficiency in two skills or tools of your choice.",{"two":1}],
+  ["promisingcommander","Promising Commander",0,"cha","","Action, 1 minute: once per turn an ally within 30 ft adds a d4 to an attack roll or save.",{"u":"1/S"}],
+  ["quickcaster","Quick Caster",4,"","Casts force or tech powers","After a bonus-action power, use your action for a low-level one. Once per long rest, a bonus-action power is free.",{"u":"1/L"}],
+  ["quickfingered","Quick-Fingered",0,"dex","","Sleight of Hand as a bonus action to plant, hide or lift something.",{"sk":"sleight"}],
+  ["quickwitted","Quick-Witted",0,"int","","Use Intelligence for initiative if it's better (already in), and make an Int save in place of a Dex save.",{"u":"pb/L"}],
+  ["resilient","Resilient",4,"str,dex,con,int,wis,cha","","Proficiency in saves with the ability you raise (already in).",{"res":1}],
+  ["savageshorty","Savage Shorty",0,"str","Strength 13, Small","+5 ft speed (already in), and you lose the Undersized trait.",{"spd":5}],
+  ["shardmodification","Shard Modification",0,"any","Droid","You can wield the Force, and cast Sense Force once per day.",{"u":"1/L"}],
+  ["silvertongued","Silver-Tongued",0,"cha","","Replace one attack with Deception against Insight: your attacks on that humanoid have advantage and it can't make opportunity attacks against you, until the end of your next turn.",{"sk":"deception"}],
+  ["snappyinterjection","Snappy Interjection",0,"cha","","Reaction: give an ally advantage on a roll.",{"u":"1/S"}],
+  ["snipingcaster","Sniping Caster",4,"","Casts force or tech powers","Attack powers have double range and ignore cover short of total. Learn one at-will attack power.",{"kn":1}],
+  ["specialist","Specialist",0,"any","","Proficiency with a specialist's kit (expertise if you had it). Improvise without it, and count low rolls as 10 when you take a minute.",{"ask":"Which kit?"}],
+  ["spiritualtechcaster","Spiritual Techcaster",0,"wis,cha","Casts tech powers","Use the raised ability in place of Intelligence for techcasting. The app doesn't switch this for you.",{}],
+  ["splashclassimprovement","Splashclass Improvement",4,"","","One splashclass improvement option from the Expanded Content book.",{"ask":"Which improvement?"}],
+  ["stealthy","Stealthy",0,"dex","","While hidden, cross 10 ft of open ground without being noticed.",{"sk":"stealth"}],
+  ["supremeaccuracy","Supreme Accuracy",4,"dex,int,wis,cha","One of those at 13","When you have advantage on an attack roll with one of these abilities, reroll one of the dice.",{}],
+  ["supremeaptitude","Supreme Aptitude",4,"str,dex,con,int","One of those at 13","When you have advantage on a check with one of these abilities, reroll one of the dice.",{}],
+  ["supremedurability","Supreme Durability",4,"str,con,wis,cha","One of those at 13","When you have advantage on a save with one of these abilities, reroll one of the dice.",{}],
+  ["survivalist","Survivalist",0,"wis","","Cast Alarm once per long rest without a wristpad.",{"sk":"survival","u":"1/L"}],
+  ["techdabbler","Tech Dabbler",0,"","","Two at-will tech powers. A 1st-level power from level 3 and a 2nd-level power from level 5, each once per long rest for free. Uses Intelligence and a wristpad.",{}],
+  ["techie","Techie",0,"int","","Cast Repair Droid once per long rest without a wristpad.",{"sk":"technology","u":"1/L"}],
+  ["threatening","Threatening",0,"cha","","Replace one attack with Intimidation against Insight: a humanoid within 30 ft is frightened until the end of your next turn.",{"sk":"intimidation"}],
+  ["tinyterror","Tiny Terror",0,"str","Strength 13, Tiny","+5 ft speed (already in), and you trade the Pintsized trait for Undersized.",{"spd":5}],
+  ["titanspower","Titan's Power",12,"","Strength 20","Ignore the two-handed property, and melee misses still deal your Str modifier.",{"sv":"str"}],
+  ["totalreconstruction","Total Reconstruction",0,"any","Beast or humanoid","You count as a droid too: resist necrotic and poison, no food or drink, but vulnerable to ion and cut off from the Force.",{}],
+  ["tough","Tough",4,"con","Durable feat","When you Dodge, spend a Hit Die to heal.",{}],
+  ["twoweaponcasting","Two-Weapon Casting",4,"int,wis,cha","Casts force or tech powers","After casting a power that includes an attack with a light weapon, use your bonus action for Two-Weapon Fighting.",{}],
+  ["unnaturalresilience","Unnatural Resilience",12,"","Constitution 20","Healing powers and medpacs never heal you for less than half your level + Con, and you add Con to death saves.",{"sv":"con"}],
+  ["versatilewithering","Versatile Withering",4,"wis,cha","","Add half your Cha modifier to a Wisdom attack roll (or the reverse). Separately, the same number of times, swap a Wis save you cause for a Cha save (or the reverse).",{"u":"pb/L"}],
+  ["vigorousvirility","Vigorous Virility",0,"con,int,cha","","Advantage on saves against necrotic damage. Spend Hit Dice to stop being weakened, or to lose a level of exhaustion after a short rest.",{"u":"1/L"}],
+  ["warcaster","War Caster",4,"","Casts force or tech powers","Advantage on Con saves to keep concentration when hurt (applied for you). Cast a one-target power in place of an opportunity attack.",{}],
+  ["weaponexpert","Weapon Expert",0,"str,dex,con","","Proficiency with all blasters, lightweapons and vibroweapons (already in). For a kind you fully knew already, roll weapon damage with advantage once per turn.",{"wpn":1}],
+  ["weaponfocused","Weapon Focused",4,"","","One weapon focus option from the Wretched Hives book.",{"ask":"Which focus?"}],
+  ["weaponsupremacist","Weapon Supremacist",4,"","","One weapon supremacist option from the Wretched Hives book.",{"ask":"Which supremacy?"}],
+  ["wellinsulated","Well-Insulated",0,"dex,con,int","","Advantage on saves against cold damage and extreme cold, and slowed levels only cost you 5 ft each.",{}]
+];
+/* backgrounds: [skills to pick two from, tools, languages, starting feat options, feature] */
+const SW_BG_ROWS = {
+  "Addict":[["deception","performance","persuasion","sleight"],"Your choice of any gaming set, brewer's kit, or spicer's kit",1,["silvertongued","performer","charmer","quickfingered","competitor","specialist","linguist","durable"],"Addicted"],
+  "Agent":[["deception","investigation","lore","persuasion"],"",2,["silvertongued","investigator","loremaster","charmer","linguist","alert","observant","practiced"],"Safe Haven"],
+  "Amnesiac":[["deception","insight","investigation","survival"],"Choose one from disguise kit, forgery kit, or tinker's implements",1,["silvertongued","empathic","investigator","survivalist","specialist","crafter","linguist","practiced"],"A Life Once Lived"],
+  "Archaeologist":[["investigation","lore","perception","survival"],"Surveyor's implements or scavenging kit",1,["investigator","loremaster","perceptive","survivalist","crafter","specialist","linguist","dungeondelver"],"Historical Knowledge"],
+  "Barbarian":[["animal","athletics","nature","survival"],"One type of musical instrument or artisan's implements",1,["animalhandler","brawny","naturalist","survivalist","entertainer","crafter","athlete","weaponexpert"],"Barbarian Heritage"],
+  "Bartender":[["insight","intimidation","medicine","persuasion"],"Brewer's kit",1,["empathic","threatening","medic","charmer","specialist","linguist","observant","snappyinterjection"],"Social Lubricant"],
+  "Blackguard":[["insight","investigation","lore","survival"],"Artificer's implements",1,["empathic","investigator","loremaster","survivalist","crafter","linguist","formfightingdabbler","forcesensitive"],"Student of the Force"],
+  "Bodyguard":[["athletics","insight","investigation","perception"],"Your choice of demolitions kit, disguise kit, or security kit",1,["brawny","empathic","investigator","perceptive","specialist","linguist","athlete","durable"],"Authorized Violence"],
+  "Bounty Hunter":[["deception","insight","persuasion","stealth"],"Your choice of demolitions kit, security kit, or slicer's kit",1,["silvertongued","empathic","charmer","stealthy","specialist","linguist","alert","athlete"],"Ear to the Ground"],
+  "City Watch":[["athletics","insight","investigation","perception"],"",2,["brawny","empathic","investigator","perceptive","linguist","alert","athlete","durable"],"Watcher's Eye"],
+  "Clone":[["athletics","lore","sleight","survival"],"Your choice of geneticist's implements, security kit, or slicer's kit",1,["athlete","loremaster","quickfingered","survivalist","crafter","specialist","linguist","forcesensitive"],"A Life Not Lived"],
+  "Clone Trooper":[["athletics","medicine","perception","piloting"],"Your choice of demolitions kit, security kit, or slicer's kit",1,["brawny","medic","perceptive","acepilot","specialist","alert","athlete","forcefulvigor"],"Republic Rank"],
+  "Companion":[["acrobatics","deception","insight","performance"],"One instrument of your choice or a disguise kit",1,["acrobat","silvertongued","empathic","performer","entertainer","specialist","linguist","forceofpersonality"],"Sordid Knowledge"],
+  "Courtier":[["deception","insight","performance","survival"],"",2,["silvertongued","empathic","performer","survivalist","linguist","actor","practiced","forceofpersonality"],"Court Functionality"],
+  "Crime Lord":[["deception","insight","intimidation","persuasion"],"One type of gaming set",1,["silvertongued","empathic","threatening","charmer","competitor","linguist","inspiringleader","observant"],"Criminal Network"],
+  "Criminal":[["deception","intimidation","sleight","stealth"],"One type of gaming set, your choice of demolitions kit, security kit, or slicer's kit",0,["silvertongued","threatening","quickfingered","stealthy","competitor","specialist","feignedconfidence","observant"],"Criminal Contact"],
+  "Dathomir Witch":[["acrobatics","animal","lore","nature"],"Bioanalysis kit",1,["acrobat","animalhandler","loremaster","naturalist","specialist","linguist","forcesensitive","forceofpersonality"],"Matriarchal Society"],
+  "Entertainer":[["acrobatics","insight","performance","sleight"],"Disguise kit, one type of musical instrument",0,["acrobat","empathic","performer","quickfingered","specialist","entertainer","practiced","actor"],"By Popular Demand"],
+  "Ex-Cultist":[["deception","intimidation","investigation","lore"],"Poisoner's kit",1,["silvertongued","threatening","investigator","loremaster","specialist","linguist","galvanizingpresence","forcesensitive"],"Secret Signs"],
+  "Faction Adventurer":[["athletics","investigation","nature","survival"],"Your choice demolitions kit, security kit, or slicer's kit",1,["brawny","investigator","naturalist","survivalist","specialist","linguist","alert","athlete"],"Faction Membership"],
+  "Faction Artisan":[["athletics","insight","persuasion","technology"],"One type of artisan's implements, biochemist's kit, or chef's kit",1,["brawny","empathic","charmer","techie","crafter","specialist","linguist","haggler"],"Faction Membership"],
+  "Faction Merchant":[["deception","insight","performance","persuasion"],"",2,["silvertongued","empathic","performer","charmer","linguist","haggler","inspiringleader","practiced"],"Faction Membership"],
+  "Farmer":[["animal","nature","persuasion","technology"],"One instrument and one type of artisan's implements or bioanalysis kit",0,["animalhandler","naturalist","charmer","techie","entertainer","crafter","specialist","haggler"],"Rustic Hospitality"],
+  "Far Traveler":[["insight","investigation","perception","persuasion"],"One musical instrument or gaming set of your choice",1,["empathic","investigator","perceptive","charmer","entertainer","competitor","linguist","practiced"],"All Eyes On You"],
+  "Folk Hero":[["animal","athletics","nature","performance"],"One type of artisan's implements, biochemist's kit, or chef's kit",1,["animalhandler","brawny","naturalist","performer","crafter","specialist","linguist","healer"],"Rustic Hospitality"],
+  "Force Adept":[["deception","insight","perception","persuasion"],"Two of your choice of artisan's implements, gaming sets, or musical instruments",0,["silvertongued","empathic","perceptive","charmer","crafter","competitor","entertainer","forcesensitive"],"Guided by the Force"],
+  "Gambler":[["deception","insight","intimidation","sleight"],"Two types of gaming sets",0,["silvertongued","empathic","threatening","quickfingered","competitor","keenmind","observant","practiced"],"Let's Make It Interesting"],
+  "Gladiator":[["acrobatics","athletics","intimidation","performance"],"One type of musical instrument",1,["acrobat","brawny","threatening","performer","entertainer","linguist","athlete","durable"],"A Champion Well Known"],
+  "Hermit":[["animal","lore","medicine","nature"],"Bioanalysis kit",1,["animalhandler","loremaster","medic","naturalist","specialist","alert","dungeondelver","healer"],"Discovery"],
+  "Holonet Technician":[["insight","investigation","stealth","technology"],"Choose two from mechanic's kit, security kit, and slicer's kit",0,["empathic","investigator","stealthy","techie","specialist","keenmind","practiced","techdabbler"],"Holonet Access"],
+  "Imperial Knight":[["athletics","intimidation","perception","piloting"],"Armormech's implements and artificer's implements",0,["brawny","threatening","perceptive","acepilot","crafter","forcesensitive","armorexpert","weaponexpert"],"Will of the Emperor"],
+  "Independent Droid":[["athletics","medicine","persuasion","technology"],"Astrotech's implements",1,["brawny","medic","charmer","techie","crafter","linguist","shardmodification","customizeddroid"],"Deviant Knowledge"],
+  "Insurgent":[["insight","persuasion","stealth","technology"],"One type of artisan's implements, disguise kit, or forgery kit",1,["empathic","charmer","stealthy","techie","crafter","specialist","linguist","alert"],"Rebel Kinship"],
+  "Investigator":[["insight","investigation","perception","survival"],"",2,["empathic","investigator","perceptive","survivalist","linguist","alert","observant","keenmind"],"Watcher's Eye"],
+  "Jedi":[["insight","investigation","lore","persuasion"],"Artificer's implements",1,["empathic","investigator","loremaster","charmer","linguist","crafter","formfightingdabbler","forcesensitive"],"Shelter of the Faithful"],
+  "Jensaarai":[["insight","intimidation","lore","perception"],"Armormech's implements",1,["empathic","threatening","loremaster","perceptive","crafter","linguist","alert","observant"],"Depths of Duality"],
+  "Jizz Wailer":[["insight","performance","persuasion","sleight"],"One type of musical instrument",1,["empathic","performer","charmer","quickfingered","entertainer","linguist","feignedconfidence","snappyinterjection"],"Steady Gig"],
+  "Laborer":[["animal","athletics","survival","technology"],"One type of gaming set and one set of artisan's implements",0,["animalhandler","brawny","survivalist","techie","competitor","crafter","athlete","durable"],"Working Class"],
+  "Lawyer":[["insight","investigation","performance","persuasion"],"",2,["empathic","investigator","performer","charmer","linguist","actor","observant","keenmind"],"Legal Authority"],
+  "Mandalorian":[["athletics","intimidation","piloting","survival"],"One set of artisan's implements","Mando'a",["brawny","threatening","acepilot","survivalist","crafter","durable","weaponexpert","athlete"],"Child of Mandalore"],
+  "Mercenary":[["athletics","investigation","persuasion","piloting"],"One type of gaming set",1,["brawny","investigator","charmer","acepilot","competitor","linguist","weaponexpert","durable"],"Mercenary Life"],
+  "Noble":[["deception","insight","lore","persuasion"],"One type of gaming set",1,["silvertongued","empathic","loremaster","charmer","competitor","linguist","inspiringleader","observant"],"Position of Privilege"],
+  "Nomad":[["animal","athletics","medicine","survival"],"One type of musical instrument",1,["animalhandler","brawny","medic","survivalist","entertainer","linguist","dungeondelver","observant"],"Wanderer"],
+  "Office Worker":[["insight","investigation","lore","perception"],"One type of gaming set",1,["empathic","investigator","loremaster","perceptive","competitor","linguist","feignedconfidence","snappyinterjection"],"Clerical Augur"],
+  "Outlaw":[["acrobatics","athletics","insight","survival"],"Disguise kit",1,["acrobat","brawny","empathic","survivalist","specialist","linguist","alert","observant"],"Notorious"],
+  "Pirate":[["athletics","deception","intimidation","piloting"],"One type of gaming set, your choice of demolitions kit, security kit, or slicer's kit",0,["brawny","silvertongued","threatening","acepilot","competitor","specialist","feignedconfidence","forceofpersonality"],"Galactic Scourge"],
+  "Politician":[["deception","intimidation","performance","persuasion"],"",2,["silvertongued","threatening","performer","charmer","linguist","actor","observant","inspiringleader"],"Political Presence"],
+  "Racer":[["animal","nature","piloting","technology"],"One type of gaming set or mechanic's kit",1,["animalhandler","naturalist","acepilot","techie","competitor","specialist","linguist","observant"],"Terrain Mastery"],
+  "Scavenger":[["persuasion","sleight","survival","technology"],"Your choice of archaeologist kit, jeweler's implements, mechanic's kit, or scavenging kit",1,["silvertongued","loremaster","quickfingered","techie","specialist","crafter","linguist","techdabbler"],"Rugged Survivalist"],
+  "Scientist":[["lore","medicine","nature","technology"],"One of your choice",1,["loremaster","medic","naturalist","techie","crafter","linguist","techdabbler","keenmind"],"Scientific Method"],
+  "Scoundrel":[["deception","insight","performance","sleight"],"Disguise Kit, Forgery Kit",0,["silvertongued","empathic","performer","quickfingered","specialist","forceofpersonality","snappyinterjection","actor"],"False Identity"],
+  "Servant":[["insight","lore","performance","persuasion"],"One of your choice",1,["empathic","loremaster","performer","charmer","crafter","entertainer","specialist","linguist"],"Decorum"],
+  "Sith":[["deception","insight","intimidation","lore"],"Artificer's implements",1,["silvertongued","empathic","threatening","loremaster","linguist","crafter","formfightingdabbler","forcesensitive"],"Feared"],
+  "Smuggler":[["deception","piloting","sleight","stealth"],"One type of gaming set and your choice of demolitions kit, security kit, or slicer's kit",0,["silvertongued","acepilot","quickfingered","stealthy","competitor","specialist","feignedconfidence","forceofpersonality"],"Careful Selection"],
+  "Soldier":[["athletics","intimidation","persuasion","piloting"],"One type of gaming set",1,["brawny","threatening","charmer","acepilot","competitor","linguist","weaponexpert","healer"],"Military Rank"],
+  "Spacer":[["insight","investigation","piloting","technology"],"Your choice of chef's kit, mechanic's kit, or one type of gaming set",1,["empathic","investigator","acepilot","techie","specialist","competitor","galvanizingpresence","inspiringleader"],"Well-Traveled"],
+  "Student":[["insight","investigation","lore","nature"],"",2,["empathic","loremaster","investigator","naturalist","linguist","keenmind","observant","healer"],"Library Access"],
+  "Survivor":[["investigation","lore","survival","technology"],"Your choice of artist's implements, biotech's implements, or brewer's kit",1,["investigator","loremaster","survivalist","techie","crafter","specialist","linguist","totalreconstruction"],"Heart of Darkness"],
+  "Teacher":[["lore","nature","performance","technology"],"One instrument or set of artisan's implements of your choice",1,["loremaster","naturalist","performer","techie","entertainer","crafter","linguist","feignedconfidence"],"Knowledge"],
+  "(Un)Retired Adventurer":[["athletics","insight","lore","survival"],"One type of artisan's implements",1,["brawny","empathic","loremaster","survivalist","crafter","linguist","athlete","observant"],"Bridges Not Yet Burned"],
+  "Urchin":[["deception","insight","sleight","stealth"],"Disguise kit, security kit",0,["silvertongued","empathic","quickfingered","stealthy","specialist","alert","athlete","observant"],"City of Secrets"]
+};
+SW_FEAT_ROWS.forEach(([key,name,lv,ab,pre,desc,o])=>{ SW_FEAT_CAT[key] = { key, name, lv, abil: ab==="any" ? [...SW_AB] : ab ? ab.split(",") : [], pre, desc, o, style: !!o.style }; });
+const SW_FEAT_REPEAT = new Set(["fstylist","fightingmaster","armorexpert","weaponexpert","classimprovement","multiclassimprovement","splashclassimprovement","competitor","crafter","entertainer","specialist","forceguidance","poweradept","castingspecialist","weaponfocused","weaponsupremacist"]);
+for(const [k,b] of Object.entries(SW_BG_ROWS)){ const old = SW_BGS[k]; SW_BGS[k] = { skills:b[0], tools: old && k!=="Agent" ? old.tools : b[1], langs:b[2], feats:b[3], note: old ? old.note : b[4] ? "Feature: " + b[4] : "" }; }
+const swSkName = k => (SW_SKILLS.find(x=>x[0]===k)||[])[1] || k;
+/* ---- feats that count right now (a feat taken at a level only counts while you have that level) ---- */
+function swFeats(c){
+  const all = c.feats || []; if(!all.some(f=>f.slot)) return all;
+  const open = new Set(swAsiSlots(c).map(s=>s.k));
+  return all.filter(f=>!String(f.slot||"").startsWith("asi:") || (open.has(f.slot.slice(4)) && !!c.asi?.[f.slot.slice(4)]?.feat));
+}
+function swHasFeat(c,k){ return swFeats(c).some(f=>f.key===k); }
+function swFeatSum(c,o){ return swFeats(c).reduce((a,f)=>a + n(SW_FEAT_CAT[f.key]?.o?.[o]), 0); }
+function swIsBgFeat(f){ return f.slot === "bg" || (!f.slot && f.src === "Background feat"); }
+function swBgFeat(c){ return (c.feats||[]).find(swIsBgFeat); }
+function swSlotFeat(c,slot){ return slot === "bg" ? swBgFeat(c) : (c.feats||[]).find(f=>f.slot === slot); }
+function swFeatFrom(c,f){ if(swIsBgFeat(f)) return "Background feat"; if(String(f.slot||"").startsWith("asi:")) return (swAsiSlots(c).find(s=>s.k===f.slot.slice(4))||{}).lab || ""; return f.src || ""; }
+// armor you can wear, and what Armor Expert adds: { s, spd, cap }
+function swArmorInfo(c){
+  let s = null; const out = { spd:0, cap:0, crit:false };
+  if(swAuto(c)) s = swArmorBase(c);
+  else if(swIsEng(c)){ s = new Set(["none","light"]); if(swArms(c)) s.add("medium"); }
+  if(s) for(const f of swFeats(c)){ if(f.key !== "armorexpert") continue; const L = s.has("light"), M = s.has("medium"), H = s.has("heavy"); if(L) out.spd += 5; else s.add("light"); if(L){ if(M) out.cap = 3; else s.add("medium"); } if(M){ if(H) out.crit = true; else s.add("heavy"); } }
+  out.s = s; return out;
+}
+function swArmorProf(c){ return swArmorInfo(c).s || new Set(["none","light","medium","heavy"]); }
+function swDexToAC(c,kind,m){
+  let cap = (SW_ARMOR[kind] || SW_ARMOR.none)[2];
+  if(kind === "medium" && swArmorInfo(c).cap && swScore(c,"dex") >= 16) cap = 3;
+  if(swHasFeat(c,"muscledmenace")) cap = Math.min(cap, 3);
+  return Math.min(m.dex, cap);
+}
+function swFeatDerive(c,d){
+  const m = d.mod, L = n(c.level,1), fs = swFeats(c), has = k=>fs.some(f=>f.key===k), prof = new Set(c.saveProfs||[]);
+  if(swLv(c,"operative") >= 15) prof.add("wis");
+  for(const f of fs){
+    const o = SW_FEAT_CAT[f.key]?.o || {};
+    if(o.sv){ d.saves[o.sv] += d.pb; }                                   // proficiency, or expertise if you had it
+    if(o.res && SW_AB.includes(f.abil) && !prof.has(f.abil)){ d.saves[f.abil] += d.pb; prof.add(f.abil); }
+  }
+  if(has("muscledmenace") && m.dex > 3) d.saves.dex -= m.dex - 3;
+  if(has("alert")) d.init += d.pb;
+  if(has("quickwitted") && m.int > m.dex) d.init += m.int - m.dex;
+  if(has("forceofpersonality") && m.cha > m.wis) d.skills.insight += m.cha - m.wis;
+  if(has("observant")) d.passive += 5;
+  if(d.cast !== "none" && has("castingspecialist")){ d.cb = 1; d.dc++; d.atk++; if(d.dcL){ d.dcL++; d.dcD++; } }
+  if(d.cast === "force" && swAuto(c)) d.known += swFeatSum(c,"kn") + (has("forcesensitive") ? 2 + (L>=3?1:0) + (L>=5?1:0) : 0);
+}
+function swFeatSpeed(c){ return swFeatSum(c,"spd") + ((c.armor?.kind) === "light" ? swArmorInfo(c).spd : 0); }
+function swFeatUses(c){
+  const out = [], L = n(c.level,1);
+  for(const f of swFeats(c)){
+    const x = SW_FEAT_CAT[f.key]; if(!x) continue; const u = x.o?.u;
+    if(u){ const [q,r] = String(u).split("/"), max = q==="pb" ? c.sw.pb : n(q), reset = r==="S" ? "short" : "long", id = "ft:"+(SW_FEAT_REPEAT.has(f.key) ? f.id : f.key);
+      if(["adaptablefading","flexiblerending","versatilewithering"].includes(f.key)) out.push({id:id+"a", name:x.name+" — attack bonus", max, reset}, {id:id+"b", name:x.name+" — save swap", max, reset});
+      else out.push({ id, name:x.name + (f.note && SW_FEAT_REPEAT.has(f.key) ? " ("+f.note+")" : ""), max, reset }); }
+    if(f.key === "forcesensitive" || f.key === "techdabbler"){ if(L >= 3) out.push({ id:"ft:"+f.key+"1", name:x.name+" — free 1st-level power", max:1, reset:"long" }); if(L >= 5) out.push({ id:"ft:"+f.key+"2", name:x.name+" — free 2nd-level power", max:1, reset:"long" }); }
+  }
+  return out;
+}
+function swFormMax(c,f){
+  if(swIsBgFeat(f)) return 1;                                             // taken at 1st level, before you know any form
+  const a = swArch(c,"guardian") ? 1 : 0, b = swStylesOf(c).includes("formfighting") ? 3 : 0, other = swFeats(c).filter(x=>x!==f && x.id!==f.id && x.key==="formfightingdabbler").reduce((s,x)=>s+(x.forms||[]).length,0), have = a + b + other;
+  return have >= 10 ? 20 : have >= 3 ? 7 : have >= 1 ? 3 : 1;
+}
+function swFeatText(c,f){   // what a feat does for this character
+  const x = SW_FEAT_CAT[f.key], out = [];
+  if(f.abil) out.push(`<b>+1 ${esc(SW_ABN[f.abil])}</b> (already in your scores)`);
+  if(x?.o?.sk) out.push(`<b>${esc(swSkName(x.o.sk))}</b>: ${swSkP(c,x.o.sk)===2 ? "expertise" : "proficient"} (already in)`);
+  if((f.sks||[]).length) out.push(`<b>Proficient:</b> ${esc(f.sks.map(swSkName).join(", "))} (already in)`);
+  if(f.note) out.push(`<b>Your pick:</b> ${esc(f.note)}`);
+  if((f.forms||[]).length) out.push(`<b>Forms:</b> ${esc(f.forms.map(k=>SW_FORMS[k]?.[0]).filter(Boolean).join(", "))}`);
+  const st = SW_STYLES[f.style]; if(st) out.push(`<b>${esc(st.name)}</b>\n${esc(st.desc)}`); else out.push(esc(x ? x.desc : f.desc || ""));
+  return out.filter(Boolean).join("\n");
+}
+function swFeatMissing(c,f){ const o = SW_FEAT_CAT[f.key]?.o || {}; return o.forms && !(f.forms||[]).length ? "pick a lightsaber form" : o.style && !f.style ? "pick a fighting style" : ""; }
+
+/* ---- picking a feat ---- */
+let swFM = { slot:"extra", all:false, ab:"" };
+function swFeatPicker(){
+  const D = swTarget(), bg = swFM.slot === "bg", B = bg ? SW_BGS[D.background] : null, short = B && !swFM.all, mine = swSlotFeat(D, swFM.slot);
+  const have = new Set(swFeats(D).filter(f=>f!==mine).map(f=>f.key));
+  let list = short ? B.feats.map(k=>SW_FEAT_CAT[k]) : Object.values(SW_FEAT_CAT).filter(x=>x.lv <= (bg ? 0 : n(D.level,1))).sort((a,b)=>a.name.localeCompare(b.name));
+  if(!short && swFM.ab) list = list.filter(x=>swFM.ab==="none" ? !x.abil.length : x.abil.includes(swFM.ab));
+  showModal(`<h2>${bg?"Background feat":"Choose a feat"}</h2>
+    <p class="muted" style="font-size:13px;margin-top:0">${short?`The ${esc(D.background)} background offers these eight.`:bg?"Any feat without a level requirement, for a custom background. Check with your GM.":swFM.slot==="extra"?"An extra feat, for example a gift from your GM.":"Taken in place of the ability score increase."}</p>
+    ${short?"":`<div class="flex wrap" style="margin-bottom:8px">${[["","All"],...SW_AB.map(k=>[k,"+"+k.toUpperCase()]),["none","No score"]].map(([k,l])=>`<button class="pill ${swFM.ab===k?"on":""}" data-a="swfeatab" data-v="${k}">${l}</button>`).join("")}</div>`}
+    <div style="max-height:54vh;overflow:auto">${list.map(x=>{ const dup = have.has(x.key) && !SW_FEAT_REPEAT.has(x.key), on = mine && mine.key===x.key;
+      return `<button class="rollrow" style="width:100%;text-align:left;align-items:flex-start;${dup?"opacity:.45;":""}${on?"border-left:3px solid var(--accent)":""}" data-a="swfeatcfg" data-k="${x.key}" ${dup?"disabled":""}><span><b>${on?"✓ ":""}${esc(x.name)}</b> <span class="tagline">${x.abil.length===6?"+1 any":x.abil.length?"+1 "+x.abil.map(k=>k.toUpperCase()).join("/"):""}${dup?" · you have it":""}${x.pre?" · needs: "+esc(x.pre):""}</span><br><span class="faint" style="font-size:12px">${x.o?.sk?esc(swSkName(x.o.sk))+" proficiency, or expertise if you have it. ":""}${esc(x.desc)}</span></span></button>`; }).join("") || `<p class="muted">No feat fits that.</p>`}</div>
+    <div class="grid2" style="margin-top:12px">${short?`<button class="btn" data-a="swfeatall">Other feats…</button>`:`<button class="btn" data-a="swfeatown">Type one in</button>`}<button class="btn" data-a="close">Cancel</button></div>`);
+}
+function swBestAbil(D,x){
+  const main = swAuto(D) ? swStatOrder(D) : swIsEng(D) ? ["int","con","dex"] : [...SW_AB].sort((a,b)=>swScore(D,b)-swScore(D,a)), ok = [...main, ...SW_AB].filter(k=>x.abil.includes(k) && swScore(D,k) < 20);
+  return ok[0] || x.abil[0] || "";
+}
+function swFeatConfig(key, f){
+  const D = swTarget(), x = SW_FEAT_CAT[key] || { name:f?.name||"", abil:SW_AB, desc:"", o:{} }, o = x.o || {}, own = key === "custom";
+  // scores as they'd be without this feat, so the preview adds +1 once
+  const bare = { ...D, feats:(D.feats||[]).filter(z=>z!==f && z!==swSlotFeat(D,swFM.slot)) }, best = f?.abil || (own ? "" : swBestAbil(bare,x)), tmp = f || { id:"new", slot:swFM.slot }, fm = o.forms ? swFormMax(bare,tmp) : 0;
+  const known = o.forms ? new Set(swFormsOf(bare)) : new Set(), sel = (id,opts,val)=>`<select id="${id}" class="rollin" style="width:100%;margin-top:4px">${opts.map(([k,l])=>`<option value="${esc(k)}" ${val===k?"selected":""}>${esc(l)}</option>`).join("")}</select>`, lab = (t,h)=>`<label class="muted" style="font-size:12px;display:block;margin-top:10px">${t}${h}</label>`;
+  const skOpts = [["","— a tool instead —"], ...SW_SKILLS.map(([k,l])=>[k,l+(swSkP(bare,k)?" (you have it)":"")])];
+  showModal(`<h2>${own?"Your own feat":esc(x.name)}</h2>${own?`<input id="fc-name" class="rollin" style="width:100%" maxlength="60" placeholder="Feat name" value="${esc(f?.name||"")}">`:`<p class="muted" style="font-size:14px;margin-top:0">${esc(x.desc)}</p>`}
+    ${x.pre?`<p class="tagline" style="margin:0 0 4px">Needs: ${esc(x.pre)}</p>`:""}
+    ${x.abil.length?lab("+1 to", sel("fc-abil", [...(own?[["","No ability increase"]]:[]), ...x.abil.map(k=>{ const v = swScore(bare,k); return [k, `${SW_ABN[k]} ${v} → ${Math.max(v,Math.min(20,v+1))}${v<20 && v%2?" (raises the modifier)":""}`]; })], best)):""}
+    ${o.style?lab("Fighting style", sel("fc-style", Object.entries(SW_STYLES).sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([k,s])=>[k,s.name]), f?.style||"")):""}
+    ${o.two?lab("First proficiency", sel("fc-sk1", skOpts, f?.sks?.[0]||"")) + lab("Second proficiency", sel("fc-sk2", skOpts, f?.sks?.[1]||"")) + lab("Tools, if you picked any", `<input id="fc-note" class="rollin" style="width:100%;margin-top:4px" maxlength="80" value="${esc(f?.note||"")}">`):""}
+    ${o.forms?`<p class="muted" style="font-size:12px;margin:10px 0 4px">Pick ${fm===1?"one lightsaber form":fm+" lightsaber forms"}${swFM.slot==="bg"?" — it's one because you get this feat at 1st level, before you know a form":""}</p><div style="max-height:32vh;overflow:auto">${Object.entries(SW_FORMS).filter(([k])=>!known.has(k)).map(([k,s])=>`<label class="res" style="align-items:flex-start;gap:10px"><input type="checkbox" class="fcform" value="${k}" ${(f?.forms||[]).includes(k)?"checked":""} style="margin-top:4px"><div class="lbl" style="flex:1">${esc(s[0])}<small>${esc(s[1])}</small></div></label>`).join("")}</div>`:""}
+    ${o.ask?lab(esc(o.ask), `<input id="fc-note" class="rollin" style="width:100%;margin-top:4px" maxlength="80" value="${esc(f?.note||"")}">`):""}
+    ${own?`<textarea id="fc-desc" class="rollin" style="width:100%;min-height:80px;margin-top:10px" placeholder="What it does">${esc(f?.desc||"")}</textarea>`:""}
+    <div class="grid2" style="margin-top:14px"><button class="btn primary" data-a="swfeatsv" data-k="${esc(key)}" data-max="${fm}" data-id="${esc(f?.id||"")}">${f?"Save":"Take this feat"}</button><button class="btn" data-a="${f?"close":"swfeatback"}">${f?"Cancel":"← Back"}</button></div>`);
+}
+// after feats change: new totals, and HP grows with the maximum
+function swFeatChanged(){
+  if(wz){ closeModal(); swDerive(wz.draft); return wzRender(); }
+  const e = cur(), c = e.char, t = e.track, was = n(c.sw?.hpMax); swDerive(c);
+  t.hp = Math.max(0, Math.min(c.sw.hpMax, t.hp + Math.max(0, c.sw.hpMax - was))); if(c.sw.cast !== "none") t.ptsUsed = Math.min(n(t.ptsUsed), n(c.sw.pts));
+  if(!swHasStyle(c,"sharpshooter")) t.ssMark = false;
+  markDirty(); closeModal(); render();
+}
+/* ---- builder: background and feat rows ---- */
+function wzFeatRow(D, slot, title){
+  const f = swSlotFeat(D,slot), miss = f && swFeatMissing(D,f);
+  return `${wzHead(title, f ? miss || "✓" : "pick one", !!f && !miss)}${f?`<p class="muted" style="font-size:13px;margin:6px 2px;white-space:pre-line"><b style="color:var(--text)">${esc(swFeatName(f))}</b>\n${swFeatText(D,f)}</p>`:""}
+    <div class="${f?"grid2":""}" style="margin-top:6px"><button class="btn small ${f?"":"primary"}" style="width:100%" data-a="swfeatpick" data-slot="${esc(slot)}">${f?"Change feat":"Choose a feat"}</button>${f?`<button class="btn small" data-a="swfeatedit" data-id="${esc(f.id)}">Edit choices</button>`:""}</div>`;
+}
+function wzBackground(D){
+  const b = SW_BGS[D.background], ln = b ? (typeof b.langs === "string" ? b.langs : b.langs ? `${b.langs} language${b.langs>1?"s":""} of your choice` : "") : "";
+  return `${wzLabel("Pick a background", `<select class="rollin" style="width:100%" data-bgsel="1"><option value="">${D.background && !b ? "My own: "+esc(D.background) : "— choose, or type your own below —"}</option>${Object.keys(SW_BGS).sort((x,y)=>x.replace(/\W/g,"").localeCompare(y.replace(/\W/g,""))).map(k=>`<option value="${esc(k)}" ${D.background===k?"selected":""}>${esc(k)}</option>`).join("")}</select>`)}
+    ${b?wzTip(`Gives you two of <b>${b.skills.map(swSkName).join(", ")}</b> (tick them on the next step)${b.tools?`, tools: ${esc(b.tools)}`:""}${ln?`, and ${esc(ln)} (add it on the Species step)`:""}.`):""}
+    ${wzFeatRow(D,"bg","Background feat")}`;
+}
+/* ---- Battle Precognition: base AC 13 + Dex for 8 hours, only without armor ---- */
+function swIsBP(p){ return p && (p.key === "fbattleprecognition" || /^\s*battle precognition\s*$/i.test(p.name||"")); }
+function swArmored(c,t){ return (c.armor?.kind||"none") !== "none" && !t.armorOff; }
+function swBPCard(c,t){
+  const p = c.powers.find(swIsBP); if(!p && !t.bp) return "";
+  const worn = swArmored(c,t), now = swAC(c,t), up = swAC(c,{...t, bp:true, armorOff:true}), left = n(c.sw.pts) - n(t.ptsUsed), nm = esc(c.armor?.name || "armor");
+  return `<div class="card"><h3>Battle Precognition${t.bp?" ◉":""} <span class="x">8 hours</span></h3><div class="res"><div class="lbl">${t.bp ? (worn ? "Blocked by your armor" : `Active — AC ${now}`) : `Not active — AC ${now}`}<small>${t.bp ? (worn ? `It does nothing while you wear ${nm}. Take it off for AC ${up}.` : "13 + Dexterity as your base AC, plus your shield. Ends on a long rest.") : worn ? `Only works without armor: AC ${up} if you take off ${nm}` : `Cast it for AC ${up}`}</small></div>
+    ${t.bp ? `<div class="flex">${worn?`<button class="pill on" data-a="swarmor">Take off</button>`:""}<button class="pill" data-a="swbpoff">End</button></div>` : `<button class="pill on" data-a="swcast" data-id="${esc(p.id)}" ${left<2?"disabled style='opacity:.45'":""}>Cast</button>`}</div></div>`;
+}
+Object.assign(A, {
+  swfeatpick(ds){ swFM = { slot: ds.slot || "extra", all:false, ab:"" }; swFeatPicker(); },
+  swfeatadd(){ A.swfeatpick({slot:"extra"}); },
+  swfeatall(){ swFM.all = true; swFeatPicker(); },
+  swfeatab(ds){ swFM.ab = ds.v; swFeatPicker(); },
+  swfeatback(){ swFeatPicker(); },
+  swfeatown(){ swFeatConfig("custom", null); },
+  swfeatcfg(ds){
+    const D = swTarget(), x = SW_FEAT_CAT[ds.k], mine = swSlotFeat(D,swFM.slot); if(!x) return;
+    if(!x.abil.length && !x.o?.ask && !x.o?.two && !x.o?.forms && !x.o?.style) return A.swfeatsv({ k:ds.k, id:"" });
+    swFeatConfig(ds.k, mine && mine.key===ds.k ? mine : null);
+  },
+  swfeatedit(ds){ const D = swTarget(), f = (D.feats||[]).find(x=>x.id===ds.id); if(!f) return; swFM = { slot: swIsBgFeat(f) ? "bg" : f.slot || "extra", all:false, ab:"" }; swFeatConfig(SW_FEAT_CAT[f.key] ? f.key : "custom", f); },
+  swfeatsv(ds){
+    const D = swTarget(), x = SW_FEAT_CAT[ds.k], g = id=>(document.getElementById(id)?.value||"").trim(), old = ds.id ? (D.feats||[]).find(f=>f.id===ds.id) : null, slot = swFM.slot;
+    const f = { id: old?.id || "ft"+Date.now().toString(36)+Math.random().toString(36).slice(2,5), key: x ? ds.k : "custom", abil:g("fc-abil"), style:g("fc-style"), src: slot==="bg" ? "Background feat" : old?.src || "", slot: slot==="extra" ? "" : slot };
+    if(!x){ f.name = g("fc-name"); f.desc = g("fc-desc"); if(!f.name) return toast("Feat","—","Give it a name"); }
+    if(g("fc-note")) f.note = g("fc-note");
+    if(x?.o?.two){ f.sks = [g("fc-sk1"), g("fc-sk2")].filter(Boolean); if(f.sks.length===2 && f.sks[0]===f.sks[1]) return toast("Practiced","—","Pick two different skills"); }
+    if(x?.o?.forms){ f.forms = [...document.querySelectorAll(".fcform:checked")].map(e=>e.value); const mx = n(ds.max,1); if(f.forms.length > mx) return toast("Lightsaber forms", mx, mx===1 ? "Pick just one" : `Pick up to ${mx}`); if(!f.forms.length) return toast("Lightsaber forms","—","Pick at least one"); }
+    const rest = (D.feats||[]).filter(z=>z.id!==f.id && !(slot==="bg" && swIsBgFeat(z)) && !(slot.startsWith("asi:") && z.slot===slot));
+    if(f.abil && swScore({...D, feats:rest}, f.abil) >= 20) return toast("Feat","—",SW_ABN[f.abil]+" is already 20");
+    D.feats = [...rest, f];
+    if(slot.startsWith("asi:")){ const k = slot.slice(4); D.asi ||= {}; D.asi[k] = { a:"", b:"", feat:swFeatName(f) }; }
+    swFeatChanged(); toast(swFeatName(f), "✓", f.abil ? "+1 " + SW_ABN[f.abil] : "Feat added");
+  },
+  swfeatrm(ds){
+    const D = swTarget(), f = (D.feats||[]).find(x=>x.id===ds.id); if(!f || !confirm("Remove this feat?")) return;
+    D.feats = D.feats.filter(x=>x!==f); if(String(f.slot||"").startsWith("asi:") && D.asi?.[f.slot.slice(4)]) D.asi[f.slot.slice(4)].feat = "?";
+    swFeatChanged();
+  },
+  wzbg(ds){
+    const D = wz.draft, b = SW_BGS[ds.k]; if(!b) return; const was = SW_BGS[D.background];
+    D.background = ds.k; if(!D.bgNotes || (was && D.bgNotes === was.note)) D.bgNotes = b.note;
+    const kit = swLv(D,"operative") ? "Security kit" : swIsEng(D) ? "Tinker's implements" : ""; D.toolProfs = [b.tools, b.tools.toLowerCase().includes("security kit") ? "" : kit].filter(Boolean).join("; ");
+    const f = swBgFeat(D); if(f && f.slot === "bg" && f.key !== "custom" && !b.feats.includes(f.key)) D.feats = D.feats.filter(x=>x!==f);
+    wzRender();
+  },
+  swarmor(){ const {char:c, track:t} = cur(); t.armorOff = !t.armorOff; markDirty(); render(); toast(t.armorOff ? "Armor off" : "Armor on", swAC(c,t), `AC with ${t.armorOff ? "no armor" : esc(c.armor?.name||"armor")}`); },
+  swbpoff(){ const {char:c, track:t} = cur(); t.bp = false; markDirty(); render(); toast("Battle Precognition", "—", "Ended · AC " + swAC(c,t)); }
+});
+document.addEventListener("change", ev => { const el = ev.target; if(wz && el.dataset && el.dataset.bgsel && el.value) A.wzbg({k:el.value}); }, true);
+for(const a of ["swfeatpick","swfeatall","swfeatab","swfeatback","swfeatown","swfeatcfg","swfeatedit","swfeatsv","swarmor","swbpoff"]) HD_SAFE.add(a);
 
 /* ---- the step-by-step builder ---- */
 let wz = null; // { step, draft, editId }
@@ -4455,7 +4841,7 @@ function renderWizard(){
         const ctl = meth==="array" ? `<select class="rollin" style="width:78px;flex:none" data-wz="scores.${k}" data-num="1" data-re="1">${[15,14,13,12,10,8].map(v=>`<option ${base===v?"selected":""}>${v}</option>`).join("")}</select>`
           : meth==="buy" ? wzStep("scores."+k, base, 8, 15)
           : `<input class="rollin" style="width:64px;flex:none;text-align:center" inputmode="numeric" data-wz="scores.${k}" data-num="1" data-pv="1" value="${base}">`;
-        return `<div class="res"><div class="lbl">${SW_ABN[k]}<small data-pvo="${k}">${n(D.bonus[k])?`${base} ${sgn(D.bonus[k])} species = `:""}<b style="color:var(--text)">${fin}</b> → modifier ${sgn(swMod(fin))}</small></div>${ctl}</div>`;
+        return `<div class="res"><div class="lbl">${SW_ABN[k]}<small data-pvo="${k}">${wzScoreNote(D,k,fin)}<b style="color:var(--text)">${fin}</b> → modifier ${sgn(swMod(fin))}</small></div>${ctl}</div>`;
       }).join("")}
       ${swIsEng(D)?wzTip("Engineer: Intelligence first (powers, tech points, Potent Aptitude), Constitution second (HP), then Dexterity (AC, blasters)."):""}
       ${swAuto(D)?wzTip(`Suggested order: <b>${swStatOrder(D).slice(0,3).map(k=>SW_ABN[k]).join(", then ")}</b>.${swLv(D,"guardian")?" Wisdom powers light side powers, Charisma dark side ones; you only need one.":""}${swLv(D,"operative")?" Sneak Attack needs finesse or ranged weapons, so Dexterity leads.":""}${swMC(D)?" Multiclassing needs "+swPrereq(D).map(([ok,t])=>`<span style="color:${ok?"var(--good)":"var(--hp)"}">${ok?"✓":"✗"} ${t}</span>`).join(", ")+".":""}`):""}
@@ -4463,11 +4849,11 @@ function renderWizard(){
         const sel = (f) => `<select class="rollin" style="width:100%" data-wz="asi.${lv}.${f}" data-re="1"><option value="">—</option>${SW_AB.map(k=>`<option value="${k}" ${a[f]===k?"selected":""}>+1 ${SW_ABN[k]}</option>`).join("")}</select>`;
         return `<div class="rankhead" style="margin-top:14px"><b style="font-size:13px">${esc(lab)} improvement</b><span class="tagline">${a.feat?"feat":a.a&&a.b?(a.a===a.b?"+2 "+SW_ABN[a.a]:"+1 / +1"):"not picked"}</span></div>
           <div class="seg" style="grid-template-columns:1fr 1fr">${[["","Ability scores"],["feat","A feat"]].map(([k,l])=>`<button class="${(a.feat?"feat":"")===k?"on":""}" data-a="wzasimode" data-lv="${lv}" data-v="${k}">${l}</button>`).join("")}</div>
-          ${a.feat ? wzLabel("Feat name", wzInput(`asi.${lv}.feat`, a.feat==="?"?"":a.feat, 'placeholder="Feat name"')) : `<div class="grid2">${sel("a")}${sel("b")}</div>`}`; }).join("")}
+          ${a.feat ? (a.feat!=="?" && !swSlotFeat(D,"asi:"+lv) ? `<p class="tagline" style="margin:6px 2px">You typed in “${esc(a.feat)}”. Pick it from the list to have it counted.</p>` : "") + wzFeatRow(D,"asi:"+lv,"Feat") : `<div class="grid2">${sel("a")}${sel("b")}</div>`}`; }).join("")}
       ${swAsiSlots(D).length?wzTip("Pick the same ability twice for +2. Scores can't go above 20."):""}`;
   }
   if(key==="background"){
-    body = `${swAuto(D)?`<div class="flex wrap">${Object.entries(SW_BGS).map(([k,b])=>`<button class="pill ${D.background===k?"on":""}" data-a="wzbg" data-k="${esc(k)}">${esc(k)}</button>`).join("")}</div>${SW_BGS[D.background]?wzTip(`${esc(D.background)}: pick two of <b>${SW_BGS[D.background].skills.map(k=>SW_SKILLS.find(x=>x[0]===k)[1]).join(", ")}</b> on the next step.`):""}`:""}${wzLabel("Background", wzInput("background", D.background, 'placeholder="e.g. Scientist, Spacer, Smuggler"'))}
+    body = `${wzBackground(D)}${wzLabel("Background name", wzInput("background", D.background, 'placeholder="e.g. Scientist, Spacer, Smuggler"'))}
       ${wzLabel("Feature, tools &amp; notes", wzText("bgNotes", D.bgNotes, "Background feature, equipment, personality…"))}
       ${wzLabel("Tool proficiencies", wzInput("toolProfs", D.toolProfs))}
       ${wzTip("A background gives you two skills (you'll tick them on the next step), usually a tool or language, and a feature. "+(swAuto(D)?"Jedi and Sith are the usual Guardian picks.":"Engineers often pick Scientist."))}`;
@@ -4481,7 +4867,7 @@ function renderWizard(){
   }
   if(key==="gear"){
     const ak = D.armor?.kind || "none";
-    body = `<div class="rankhead"><b style="font-size:13px">Armor</b><span class="tagline">AC now: ${sd.ac}</span></div>
+    body = `<div class="rankhead"><b style="font-size:13px">Armor</b><span class="tagline">AC now: ${sd.ac}</span></div>${sd.cast==="force"?wzTip(`With Battle Precognition and no armor: AC <b>${sd.acNone+3}</b>${D.powers.some(swIsBP)?"":" (add it on the Powers step)"}.`):""}
       <div class="seg" style="grid-template-columns:repeat(4,1fr)">${Object.entries(SW_ARMOR).map(([k,v])=>`<button class="${ak===k?"on":""}" data-a="wzarmor" data-v="${k}">${v[0].replace(" armor","")}</button>`).join("")}</div>
       ${ak!=="none"?`<div class="grid2">${wzLabel("Armor name", wzInput("armor.name", D.armor.name))}${wzLabel(`Base AC (${ak==="light"?"+ Dex":ak==="medium"?"+ Dex, max 2":"no Dex"})`, wzInput("armor.base", D.armor.base, 'inputmode="numeric" data-num="1"'))}</div>`:""}
       <div class="res" style="margin-top:8px"><div class="lbl">Shield generator</div>${wzStep("armor.shield", n(D.armor.shield), 0, 5)}</div>
@@ -4523,14 +4909,14 @@ function renderWizard(){
   if(key==="review"){
     body = `<div class="statgrid">
         <div class="stat"><small>HP</small><b>${sd.hpMax}</b></div><div class="stat"><small>AC</small><b>${sd.ac}</b></div><div class="stat"><small>Init</small><b>${sgn(sd.init)}</b></div>
-        <div class="stat"><small>Prof.</small><b>+${sd.pb}</b></div><div class="stat"><small>Speed</small><b>${n(D.speedFt,30)}</b></div><div class="stat"><small>Passive</small><b>${sd.passive}</b></div></div>
+        <div class="stat"><small>Prof.</small><b>+${sd.pb}</b></div><div class="stat"><small>Speed</small><b>${n(D.speed,30)}</b></div><div class="stat"><small>Passive</small><b>${sd.passive}</b></div></div>
       <div class="rankhead" style="margin-top:14px"><b style="font-size:13px">Hit points</b><span class="tagline">${swMC(D)?swHdText(D):"d"+sd.hd} + Con ${sgn(sd.mod.con)} per level</span></div>
       <div class="seg" style="grid-template-columns:1fr 1fr">${[["avg","Roll (min. average)"],["manual","Type it in"]].map(([k,l])=>`<button class="${(D.hpMode||"avg")===k?"on":""}" data-a="wzhp" data-v="${k}">${l}</button>`).join("")}</div>
       ${D.hpMode==="manual"?wzLabel("Max HP", wzInput("hpManual", D.hpManual||sd.hpAuto, 'inputmode="numeric" data-num="1"')):wzTip(`Level 1: ${sd.hd} + Con. Each later level rolls ${swMC(D)?"that class's hit die":"a d"+sd.hd} when you save — anything under ${swMC(D)?"its average counts as the average":`${Math.floor(sd.hd/2)+1} counts as ${Math.floor(sd.hd/2)+1}`} — plus Con.${Object.keys(D.hpRolls||{}).filter(l=>n(l)<=n(D.level,1)).length?` Rolled so far: ${Object.entries(D.hpRolls).filter(([l])=>n(l)<=n(D.level,1)).map(([l,r])=>`Lv ${l}: ${r}`).join(", ")}.`:""} Max HP now: ${sd.hpAuto}${D.level>1&&Object.keys(D.hpRolls||{}).length<n(D.level)-1?" (new levels count as average until rolled)":""}.`)}
       <div class="res" style="margin-top:6px"><div class="lbl">Extra HP per level<small>e.g. from a feat</small></div>${wzStep("hpPerLevel", n(D.hpPerLevel), 0, 3)}</div>
       <p class="muted" style="font-size:13px">${esc([D.species, swAuto(D) ? swClsLine(D) : [swCls(D).name, D.archetype].filter(Boolean).join(" · ")].filter(Boolean).join(" · "))} · level ${D.level}${D.background?" · "+esc(D.background):""}</p>
       ${swAuto(D)?(()=>{ const td = swTodo(D); return (td.length?`<div class="rankhead" style="margin-top:12px"><b style="font-size:13px">Still open</b><span class="tagline">tap to go there</span></div>${td.map(([st,tx])=>`<button class="rollrow" style="width:100%;text-align:left" data-a="wzgo" data-i="${st}"><span>${esc(tx)}</span><span class="tagline">→</span></button>`).join("")}`:`<p class="tagline" style="color:var(--good)">✓ Every choice is made.</p>`)
-        + wzPicked([["Scores", SW_AB.map(k=>k.toUpperCase()+" "+swScore(D,k)).join(", ")], ["Skills", SW_SKILLS.filter(([k])=>swSkP(D,k)).map(([k,l])=>l+(swSkP(D,k)===2?" ●●":"")).join(", ")||"—"], ["Weapons", D.weapons.map(w=>w.name).join(", ")||"—"], ...(sd.cast!=="none"?[["Powers", D.powers.map(p=>p.name).join(", ")||"—"]]:[]), ...(sd.sneak?[["Sneak Attack", sd.sneak+"d6"]]:[]) ]); })():""}
+        + wzPicked([["Scores", SW_AB.map(k=>k.toUpperCase()+" "+swScore(D,k)).join(", ")], ["Skills", SW_SKILLS.filter(([k])=>swSkP(D,k)).map(([k,l])=>l+(swSkP(D,k)===2?" ●●":"")).join(", ")||"—"], ["Feats", swFeats(D).map(f=>swFeatName(f)+(f.abil?` (+1 ${SW_ABN[f.abil]})`:"")).join(", ")||"—"], ["Armor class", sd.ac + (D.powers.some(swIsBP) && sd.acNone+3>sd.ac ? `, or ${sd.acNone+3} with Battle Precognition and no armor` : "")], ["Weapons", D.weapons.map(w=>w.name).join(", ")||"—"], ...(sd.cast!=="none"?[["Powers", D.powers.map(p=>p.name).join(", ")||"—"]]:[]), ...(sd.sneak?[["Sneak Attack", sd.sneak+"d6"]]:[]) ]); })():""}
       ${!D.name.trim()?`<p class="tagline" style="color:var(--hp)">Give your character a name (step 1).</p>`:""}`;
   }
   const last = wz.step === WZ_STEPS.length-1;
@@ -4540,10 +4926,14 @@ function renderWizard(){
     <div class="card" id="wzcard"><h3>${esc(title)}</h3>${body}</div>
     <div class="grid2"><button class="btn" data-a="wzback" ${wz.step?"":"disabled style='opacity:.4'"}>← Back</button><button class="btn primary" data-a="${last?"wzdone":"wznext"}">${last?(wz.editId?"Save changes":"Create character"):"Next →"}</button></div>`;
 }
+function wzScoreNote(D,k,fin){   // where a score comes from: base, species, then level increases and feats
+  const base = n(D.scores[k]), sp = n(D.bonus[k]), more = fin - base - sp;
+  return sp || more ? `${base}${sp?` ${sgn(sp)} species`:""}${more>0?` +${more} levels & feats`:""} = ` : "";
+}
 function wzPreview(){
   // refresh the small previews without redrawing (keeps the keyboard open)
   const D = wz.draft; swDerive(D);
-  document.querySelectorAll("[data-pvo]").forEach(el=>{ const k = el.dataset.pvo, base = n(D.scores[k]), fin = swScore(D,k); el.innerHTML = `${n(D.bonus[k])?`${base} ${sgn(D.bonus[k])} species = `:""}<b style="color:var(--text)">${fin}</b> → modifier ${sgn(swMod(fin))}`; });
+  document.querySelectorAll("[data-pvo]").forEach(el=>{ const k = el.dataset.pvo, base = n(D.scores[k]), fin = swScore(D,k); el.innerHTML = `${wzScoreNote(D,k,fin)}<b style="color:var(--text)">${fin}</b> → modifier ${sgn(swMod(fin))}`; });
 }
 document.addEventListener("input", ev => {
   const el = ev.target; if(!wz || !el.dataset || !el.dataset.wz) return;
@@ -4691,7 +5081,7 @@ Object.assign(A, {
   wzhp(ds){ const D = wz.draft; D.hpMode = ds.v; if(ds.v==="manual" && !n(D.hpManual)) D.hpManual = D.sw.hpAuto; wzRender(); },
 
   wzhumanasi(){ const D = wz.draft; const order = swIsEng(D) ? ["int","con","dex"] : swAuto(D) ? swStatOrder(D) : [...SW_AB].sort((a,b)=>n(D.scores[b])-n(D.scores[a])).slice(0,3); for(const k of SW_AB) D.bonus[k] = 0; D.bonus[order[0]] = 2; D.bonus[order[1]] = 1; D.bonus[order[2]] = 1; wzRender(); },
-  wzasimode(ds){ const D = wz.draft; D.asi ||= {}; const a = D.asi[ds.lv] ||= {a:"",b:"",feat:""}; a.feat = ds.v ? (a.feat || "?") : ""; wzRender(); },
+  wzasimode(ds){ const D = wz.draft; D.asi ||= {}; const a = D.asi[ds.lv] ||= {a:"",b:"",feat:""}; a.feat = ds.v ? (a.feat || "?") : ""; if(!ds.v) D.feats = (D.feats||[]).filter(f=>f.slot!=="asi:"+ds.lv); wzRender(); },
   wzkit(){
     const D = wz.draft;
     D.armor = { kind:"light", base:11, shield:0, misc:0, name:"Combat suit" };
@@ -4804,7 +5194,7 @@ Object.assign(A, {
   },
   swconc(ds){
     const {char:c, track:t} = cur(); closeModal();
-    const res = swRoll("Concentration (Con save)" + (ds.dc ? " DC " + ds.dc : ""), c.sw.saves.con);
+    const res = swRoll("Concentration (Con save)" + (ds.dc ? " DC " + ds.dc : ""), c.sw.saves.con, {adv: swHasFeat(c,"warcaster")});
     if(ds.dc && res.tot < n(ds.dc)){ const was = t.conc; t.conc = ""; markDirty(); render(); setTimeout(()=>toast("Concentration lost", "✕", esc(was)), 900); }
   },
   swconcend(){ const t = cur().track; t.conc = ""; t.concKey = ""; markDirty(); render(); },
@@ -4858,7 +5248,7 @@ Object.assign(A, {
   },
   swdolong(){ { const o = cur().track.swl; if(o){ o.used = {}; o.firstFree = false; } }
     const {char:c, track:t} = cur();
-    t.hp = c.hp.max; t.temp = 0; t.ds = {s:0,f:0}; t.ptsUsed = 0; t.high = {}; t.conc = ""; t.concKey = ""; t.eshield = false;
+    t.hp = c.hp.max; t.temp = 0; t.ds = {s:0,f:0}; t.ptsUsed = 0; t.high = {}; t.conc = ""; t.concKey = ""; t.eshield = false; t.bp = false;
     { let back = Math.max(1, Math.floor(c.level/2)); t.stance = false; t.form = "";
       const bigFirst = (c.sw.hdPools||[]).length > 1 && c.sw.hdPools[1].die > c.sw.hdPools[0].die ? ["hdUsed2","hdUsed"] : ["hdUsed","hdUsed2"];
       for(const k of bigFirst){ const x = Math.min(back, n(t[k])); t[k] = n(t[k]) - x; back -= x; } }
@@ -4923,7 +5313,8 @@ Object.assign(A, {
     const L = n(p.level), left = n(c.sw.pts) - n(t.ptsUsed), nm = NM("pw:"+p.id, p.name);
     if(L === 0) return A.swcastat({id:p.id, l:"0"});
     const lv = []; for(let x=L; x<=Math.max(L, n(c.sw.maxPL)); x++) lv.push(x);
-    showModal(`<h2>Cast ${esc(nm)}</h2><p class="muted" style="font-size:14px;margin-top:0">${left} points left. Casting at a higher level (overcharging) costs more and makes it stronger.</p>
+    showModal(`<h2>Cast ${esc(nm)}</h2><p class="muted" style="font-size:14px;margin-top:0">${left} points left. Casting at a higher level (overcharging) costs more and makes it stronger.</p>${swIsBP(p) && swArmored(c,t) ? `<p class="tagline" style="color:var(--hp);margin:-6px 0 10px">You're wearing ${esc(c.armor.name||"armor")}, so this won't do anything until you take it off.</p>` : ""}
+      ${(L===1||L===2) && c.sw.cast==="force" && swHasFeat(c,"forcesensitive") && swUses(c).some(u=>u.id==="ft:forcesensitive"+L) && !n(t.uses["ft:forcesensitive"+L]) ? `<button class="btn primary" style="width:100%;margin-bottom:8px;text-align:left" data-a="swcastat" data-id="${esc(p.id)}" data-l="${L}" data-free="1"><b>Free</b> · if this is your Force-Sensitive power (once per long rest)</button>` : ""}
       ${lv.map(x=>{ const cost = x+1, high = x>=6 && t.high[x], ok = cost<=left && !high;
         return `<button class="btn" style="width:100%;margin-bottom:8px;text-align:left${ok?"":";opacity:.45"}" data-a="swcastat" data-id="${esc(p.id)}" data-l="${x}" ${ok?"":"disabled"}><b>Level ${x}</b> · ${cost} points${x>=6?" · once per long rest":""}${high?" (used)":""}</button>`; }).join("")}
       <button class="btn" style="width:100%" data-a="close">Cancel</button>`);
@@ -4971,15 +5362,17 @@ Object.assign(A, {
   },
   swcastat(ds){
     const {char:c, track:t} = cur(); const p = c.powers.find(x=>x.id===ds.id); if(!p) return;
-    const L = n(ds.l), cost = L ? L+1 : 0, left = n(c.sw.pts) - n(t.ptsUsed), nm = NM("pw:"+p.id, p.name);
+    const L = n(ds.l), cost = L && !ds.free ? L+1 : 0, left = n(c.sw.pts) - n(t.ptsUsed), nm = NM("pw:"+p.id, p.name);
     if(cost > left) return toast(nm, "✕", "Not enough points");
+    if(ds.free) t.uses["ft:forcesensitive"+L] = 1;
     t.ptsUsed = n(t.ptsUsed) + cost; if(L >= 6) t.high[L] = true;
     if(p.conc){ t.conc = nm + (L ? ` (level ${L})` : ""); t.concKey = p.key || ""; }
     if(p.key === "energyshield") t.eshield = true;
+    if(swIsBP(p)) t.bp = true;
     if(SW_PCAT[p.key]?.force) setTimeout(()=>A.swfpow({id:p.id, l:L}), 50);
     if(p.key === "tracerbolt") setTimeout(()=>A.swboltatk({l:L}), 50);
     evCtx = { skip:true }; markDirty(); closeModal(); render();
-    { const x = SW_PCAT[p.key]; if(!(x?.force && (x.atk || x.save || x.dmg || x.strike))) toast("Cast", "✦", `${esc(nm)}${cost?` · −${cost} points`:""}`); }
+    { const x = SW_PCAT[p.key]; if(!(x?.force && (x.atk || x.save || x.dmg || x.strike))) toast("Cast", "✦", swIsBP(p) ? (swArmored(c,t) ? "Battle Precognition does nothing while you wear armor" : `Battle Precognition · AC ${swAC(c,t)}`) : `${esc(nm)}${cost?` · −${cost} points`:""}`); }
     pushLog("Cast " + nm, cost ? "−" + cost : "✦", L ? `Level ${L} · ${n(c.sw.pts)-n(t.ptsUsed)} points left` : "At-will", "other");
     postEvent(`✦ Casts ${nm}`, `${L?`Level ${L} · ${n(c.sw.pts)-n(t.ptsUsed)}/${c.sw.pts} ${c.sw.cast} points left`:"At-will"}${p.range?` · ${p.range}`:""}${p.conc?" · concentration":""}`, 0x7fb2ff);
   },
@@ -5000,34 +5393,6 @@ Object.assign(A, {
     const body = { id: ds.id || ("f"+Date.now().toString(36)), name, lvl: document.getElementById("ft-lvl").value.trim(), max: Math.max(0, parseInt(document.getElementById("ft-max").value,10)||0), reset: document.getElementById("ft-reset").value, desc: document.getElementById("ft-desc").value.trim() };
     const i = c.featList.findIndex(x=>x.id===body.id); if(i>=0) c.featList[i] = body; else c.featList.push(body);
     markDirty(); closeModal(); render();
-  },
-  swfeatadd(){
-    const c = cur().char;
-    const odd = ["con","dex","str"].find(k=>swScore(c,k)%2===1 && swScore(c,k)<20) || "dex";
-    showModal(`<h2>Add feat</h2>
-      <label class="muted" style="font-size:12px">Feat<select id="fa-key" class="rollin" style="width:100%;margin-top:4px">${Object.entries(SW_FEAT_CAT).map(([k,x])=>`<option value="${k}">${esc(x.name)}</option>`).join("")}</select></label>
-      <p class="faint" style="font-size:12px;margin:6px 0 10px">${esc(SW_FEAT_CAT.fstylist.desc)}</p>
-      <div>
-        <label class="muted" style="font-size:12px;display:block">+1 to<select id="fa-abil" class="rollin" style="width:100%;margin-top:4px">${SW_FEAT_CAT.fstylist.abil.map(k=>`<option value="${k}" ${k===odd?"selected":""}>${SW_ABN[k]} ${swScore(c,k)} → ${Math.min(20,swScore(c,k)+1)}</option>`).join("")}</select></label>
-        <label class="muted" style="font-size:12px;display:block;margin-top:8px">Fighting style<select id="fa-style" class="rollin" style="width:100%;margin-top:4px">${Object.entries(SW_STYLES).map(([k,x])=>`<option value="${k}">${esc(x.name)}</option>`).join("")}</select></label>
-      </div>
-      <label class="muted" style="font-size:12px;display:block;margin-top:8px">Where it's from<select id="fa-src" class="rollin" style="width:100%;margin-top:4px">${["Background feat", ...ASI_LV.map(lv=>"Level "+lv+" (instead of +2)"), "Other"].map(x=>`<option>${x}</option>`).join("")}</select></label>
-      <p class="tagline" style="margin:8px 2px 0">${swScore(c,odd)%2?"Tip: "+SW_ABN[odd]+" is odd, so +1 there raises its modifier.":""}</p>
-      <div class="grid2" style="margin-top:12px"><button class="btn primary" data-a="swfeataddsave">Add</button><button class="btn" data-a="close">Cancel</button></div>`);
-  },
-  swfeataddsave(){
-    const e = cur(), c = e.char, g = id => document.getElementById(id).value;
-    const f = { id:"ft"+Date.now().toString(36), key:g("fa-key"), abil:g("fa-abil"), style:g("fa-style"), src:g("fa-src") };
-    if(f.abil && swScore(c,f.abil) >= 20) return toast("Feat", "—", SW_ABN[f.abil] + " is already 20");
-    const oldMax = c.sw.hpMax; (c.feats ||= []).push(f); swDerive(c);
-    const t = e.track; t.hp = Math.min(c.sw.hpMax, t.hp + Math.max(0, c.sw.hpMax - oldMax)); t.ptsUsed = Math.min(n(t.ptsUsed), c.sw.pts);
-    markDirty(); closeModal(); render(); toast(swFeatName(f), "✓", "+1 " + SW_ABN[f.abil]);
-  },
-  swfeatrm(ds){
-    const e = cur(), c = e.char; if(!confirm("Remove this feat?")) return;
-    c.feats = (c.feats||[]).filter(f=>f.id!==ds.id); swDerive(c);
-    const t = e.track; t.hp = Math.min(t.hp, c.sw.hpMax); if(!swHasStyle(c,"sharpshooter")) t.ssMark = false;
-    markDirty(); render();
   },
   swssmark(){ const t = cur().track; t.ssMark = true; markDirty(); render(); postEvent("◎ Marks a target", "Sharpshooter Style · if it moves 5+ ft before the next turn, it provokes a shot", 0x7fb2ff); },
   swssclear(){ cur().track.ssMark = false; markDirty(); render(); },
@@ -5057,7 +5422,7 @@ for(const a of ["swshot","swshotdmg","swboltatk","swbipod","swxdmg","swclose","s
 function exCss(v, d){ return getComputedStyle(document.body).getPropertyValue(v).trim() || d; }
 function exModel(e){
   const c = e.char, name = charName(e);
-  const t = { ...e.track, eshield:false, conc:"", concKey:"" };   // the sheet shows base numbers, not this turn's effects
+  const t = { ...e.track, eshield:false, conc:"", concKey:"", bp:false, armorOff:false };   // the sheet shows base numbers, not this turn's effects
   if(isSW(e)){
     swDerive(c); const d = c.sw;
     const subtitle = [c.species, swAuto(c) ? swClsLine(c) : c.class, swAuto(c) ? "" : c.archetype].filter(Boolean).join(" · ") + ` · Level ${c.level}`;
@@ -5075,13 +5440,14 @@ function exModel(e){
     if(swArms(c)) for(const [lv,nm] of ARMS_FEATS) if(lv<=c.level) feats.push(nm);
     if(swAuto(c)){ for(const k of swClsKeys(c)) for(const f of swFeatsOf(c,k)) if(!["Ability Score Improvement","Operative Exploits","Fighting Style","Guardian Aura","Guardian Focus","Operative Practice"].includes(f[2])) feats.push(f[2]); for(const k of swStylesOf({...c,feats:[]})) feats.push(SW_STYLES[k].name); for(const k of swExpl(c)) feats.push(k.startsWith("sk:") ? OPR_SKX[k.slice(3)][0] : OPR_EXPL[k][0]+" Exploit"); for(const k of swAuras(c)) feats.push(GRD_AURAS[k][0]); for(const k of swFormsOf(c)) feats.push(SW_FORMS[k][0]+" form"); }
     for(const tr of (SW_SPECIES[c.speciesKey]?.traits||[])) feats.push(tr[0]);
-    for(const f of (c.feats||[])) feats.push(swFeatName(f));
+    for(const f of swFeats(c)) feats.push(swFeatName(f));
     for(const f of c.featList) feats.push(f.name);
     const sheet2 = { name, subtitle: d.cast==="force" ? "Combat & the Force" : d.cast==="none" ? "Combat" : "Combat & tech",
       stats: d.cast!=="none" ? [[(d.cast==="force"?"Force":"Tech")+" DC", d.dc], [(d.cast==="force"?"Force":"Tech")+" atk", sgn(d.atk)], ["Points", d.pts], ["Max lvl", d.maxPL], ...(swIsEng(c)?[["Potent", "d"+d.potentDie+"×"+d.potentMax]]:[]), ...(d.sneak?[["Sneak", d.sneak+"d6"]]:[]), ["Hit dice", swHdText(c)]] : [...(d.sneak?[["Sneak", d.sneak+"d6"]]:[]), ["Hit dice", swHdText(c)]],
       blocks: [ {title:"Weapons", rows: wpns.length ? wpns : [["—","",""]]},
                 ...(pw.length ? [{title:d.cast==="force"?"Force powers":"Tech powers", rows: pw}] : []),
                 {title:"Features", tags: feats},
+                ...(c.powers.some(swIsBP) && d.acNone+3 > swAC(c,t) ? [{title:"Battle Precognition", rows: [["No armor, 8 hours", "AC " + (d.acNone+3), "Base 13 + Dexterity" + (n(c.armor?.shield) ? ", plus shield" : "")]]}] : []),
                 ...(c.armor?.name ? [{title:"Armor", rows: [[c.armor.name, "AC " + swAC(c,t), (SW_ARMOR[c.armor.kind]||SW_ARMOR.none)[0]]]}] : []) ] };
     return [sheet1, sheet2];
   }

@@ -1716,7 +1716,7 @@ function render(){
   if(!e){ nav.hidden = true; app.innerHTML = renderEmpty(); return; }
   nav.hidden = false;
   const ic = THEMES[themeKey()].icons;
-  const sw = isSW(e); if(sw) swDerive(e.char);
+  const sw = isSW(e); if(sw) swlSync(e);
   const ovTab = sw ? swlOf(e.track).on : ovOf(e.track).on;
   if(S.tab==="lust" && !ovTab) S.tab = "play";
   const baseTabs = sw ? SW_TABS.filter(x=>x[0]!=="spells" || e.char.sw.cast!=="none" || e.char.powers.length) : TABS;
@@ -2863,7 +2863,7 @@ function swIsEng(c){ return c.classKey === "engineer"; }
 function swASI(c){ const out = {}; for(const {k:lv} of swAsiSlots(c)){ const a = c.asi?.[lv]; if(!a || a.feat) continue; for(const k of [a.a, a.b]) if(SW_AB.includes(k)) out[k] = (out[k]||0) + 1; } return out; }
 function swScore(c,k){
   const base = n(c.scores?.[k],10) + n(c.bonus?.[k]);
-  const add = n(swASI(c)[k]) + n(swFeatAbil(c)[k]), master = swMaster(c,k);
+  const add = n(swASI(c)[k]) + n(swFeatAbil(c)[k]) + (k==="cha" && c.swlCha ? 1 : 0), master = swMaster(c,k);
   if(!add && !master) return base;
   return Math.max(base, Math.min(20 + master, base + add + master));
 }
@@ -3276,7 +3276,7 @@ const SWL_FEATS = [
  ["Tease Master","+2 to Cha checks to tease or distract. Tease as a bonus action once per short rest.","sr"],
  ["Escapist","Adv. on checks to escape sexual grapples. Once per long rest, escape one as a reaction.","lr"],
  ["Enduring Body","Ignore the first Lust each encounter. Lust penalties start one step later."],
- ["Sensitive","Gain Lust twice as fast. Adv. on Cha (Performance/Persuasion) while at Lust 2+."],
+ ["Sensitive","+1 Cha (max 20, added for you while the lewd rules are on). Gain Lust twice as fast. Adv. on Cha (Performance/Persuasion) while at Lust 2+."],
  ["Quick Recovery","Short rest calming down removes 2 Lust. Once per long rest: −1 Lust as a bonus action.","lr"],
  ["Voluptuous","Adv. on Cha checks to tease/seduce humanoids drawn to your build. Once per long rest: a target that sees you makes a Wis save or gains 1 Lust.","lr"],
  ["Petite Frame","Adv. on Acrobatics to escape grapples. Larger grapplers have dis. on the initial grapple check."],
@@ -3309,6 +3309,13 @@ const SWL_FEATS = [
 ];
 function swlOf(t){ return t.swl ||= {on:false, lust:0, level:"", feats:[], used:{}, firstFree:false, orgs:[], defeated:false}; }
 function swlHas(t,name){ return swlOf(t).feats.includes(name); }
+// Lewd feats that raise a score live on the tracker, so copy them onto the character before the numbers are worked out
+function swlSync(e){
+  const c = e.char, t = e.track, had = !!c.swlCha, has = swlOf(t).on && swlHas(t,"Sensitive");
+  if(has) c.swlCha = true; else delete c.swlCha;
+  swDerive(c);
+  if(had && !has && c.sw.cast !== "none") t.ptsUsed = Math.min(n(t.ptsUsed), n(c.sw.pts));
+}
 function swlStep(t){ return swlHas(t,"Enduring Body") ? 1 : 0; }
 function swlEffects(t){
   const o = swlOf(t), L = o.lust, k = swlStep(t), out = [];
